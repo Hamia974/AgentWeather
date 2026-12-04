@@ -21,5 +21,11 @@ assert round(float(to_degrees(-1, 0))) == 270
 perfect = wind_dir_scores(pd.Series([90.0]), pd.Series([1.0]), pd.Series([0.0]),
                           pd.Series([1.0]), pd.Series([0.0]))
 assert perfect["rmse"] < 1e-9
+from src.training.scoring import score_all
 
+fake_val = pd.DataFrame({"target_temp_24h": [10.0, 20.0, 30.0]},
+                        index=pd.date_range("2026-01-01", periods=3, freq="h", tz="UTC"))
+perfect = pd.DataFrame({"temp": [10.0, 20.0, 30.0]}, index=fake_val.index)
+assert score_all(fake_val, perfect)["temp"]["rmse"] == 0
+assert "temp" in score_all(fake_val, perfect.iloc[:2])  # fewer origins is allowed
 print("All Day 7 checks passed.")

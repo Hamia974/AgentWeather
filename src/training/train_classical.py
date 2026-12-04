@@ -1,4 +1,9 @@
-"""Day 7: naive baseline + Ridge + Random Forest on a time-based validation set.
+"""Day 7 (version 2): naive baseline + Ridge + Random Forest.
+
+The models predict the CHANGE from the current value:
+    change = value 24h ahead - value now
+and the final forecast is: current value + predicted change.
+(The Forecast Agent must do the same addition later.)
 
 Run:  python -m src.training.train_classical
       python -m src.training.train_classical --offline   (use cached data)
@@ -7,28 +12,23 @@ import argparse
 from pathlib import Path
 
 import joblib
-import numpy as np
+import pandas as pd
 from sklearn.ensemble import RandomForestClassifier, RandomForestRegressor
 from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from src.training.data import feature_columns, load_training_data, time_split
-from src.training.metrics import rain_scores, regression_scores, wind_dir_scores
+from src.training.scoring import (
+    SIMPLE_METRICS, clip_predictions, save_predictions, score_all, write_results,
+)
 
 MODELS_DIR = Path("models")
-SIMPLE_METRICS = ["temp", "humidity", "wind_speed", "precip", "uv_index", "aqi"]
-METRIC_ORDER = ["aqi", "temp", "precip", "rain_prob", "humidity", "uv_index", "wind_speed", "wind_dir"]
 
-REGRESSION_TARGETS = {m: f"target_{m}_24h" for m in SIMPLE_METRICS}
-REGRESSION_TARGETS["wind_dir_sin"] = "target_wind_dir_sin_24h"
-REGRESSION_TARGETS["wind_dir_cos"] = "target_wind_dir_cos_24h"
-
-CLIP = {  # keep predictions physically possible
-    "temp": (-20, 60), "humidity": (0, 100), "wind_speed": (0, None),
-    "precip": (0, None), "uv_index": (0, None), "aqi": (0, 500),
-    "wind_dir_sin": (-1, 1), "wind_dir_cos": (-1, 1),
-}
+# name -> (column with the current value, column with the 24h-ahead target)
+LEVEL_TARGETS = {m: (m, f"target_{m}_24h") for m in SIMPLE_METRICS}
+LEVEL_TARGETS["wind_dir_sin"] = ("wind_dir_sin", "target_wind_dir_sin_24h")
+LEVEL_TARGETS["wind_dir_cos"] = ("wind_dir_cos", "target_wind_dir_cos_24h")
 
 
 def make_regressor(kind):
@@ -47,70 +47,31 @@ def make_classifier(kind):
     )
 
 
-def naive_predictions(X):
+def naive_frame(X_val):
     """Baseline: the value from 24 hours before the target = the current value."""
-    pred = {m: X[m].to_numpy() for m in SIMPLE_METRICS}
-    pred["wind_dir_sin"] = X["wind_dir_sin"].to_numpy()
-    pred["wind_dir_cos"] = X["wind_dir_cos"].to_numpy()
-    pred["rain_prob"] = X["is_raining"].astype(float).to_numpy()
-    return pred
+    pred = {m: X_val[m].to_numpy() for m in SIMPLE_METRICS}
+    pred["wind_dir_sin"] = X_val["wind_dir_sin"].to_numpy()
+    pred["wind_dir_cos"] = X_val["wind_dir_cos"].to_numpy()
+    pred["rain_prob"] = X_val["is_raining"].astype(float).to_numpy()
+    return pd.DataFrame(pred, index=X_val.index)
 
 
-def fit_and_predict(kind, train, X_train, X_val):
+def predict_frame(kind, train, X_train, X_val):
     pred, models = {}, {}
-    for name, target in REGRESSION_TARGETS.items():
-        model = make_regressor(kind).fit(X_train, train[target])
-        lo, hi = CLIP[name]
-        pred[name] = np.clip(model.predict(X_val), lo, hi)
+    for name, (now_col, target_col) in LEVEL_TARGETS.items():
+        change = train[target_col] - train[now_col]
+        model = make_regressor(kind).fit(X_train, change)
+        pred[name] = X_val[now_col].to_numpy() + model.predict(X_val)
         models[name] = model
 
     y_rain = train["target_rain_24h"]
     if y_rain.nunique() < 2:
-        pred["rain_prob"] = np.full(len(X_val), float(y_rain.mean()))
+        pred["rain_prob"] = [float(y_rain.mean())] * len(X_val)
     else:
         classifier = make_classifier(kind).fit(X_train, y_rain)
         pred["rain_prob"] = classifier.predict_proba(X_val)[:, 1]
         models["rain_prob"] = classifier
-    return pred, models
-
-
-def evaluate(val, pred):
-    scores = {m: regression_scores(val[f"target_{m}_24h"], pred[m]) for m in SIMPLE_METRICS}
-    scores["wind_dir"] = wind_dir_scores(
-        val["target_wind_dir_24h"], val["target_wind_dir_sin_24h"], val["target_wind_dir_cos_24h"],
-        pred["wind_dir_sin"], pred["wind_dir_cos"],
-    )
-    scores["rain_prob"] = rain_scores(val["target_rain_24h"], pred["rain_prob"])
-    return scores
-
-
-def write_report(results, info, top_features):
-    lines = [
-        "# Day 7 results: naive baseline vs classical ML", "", info, "",
-        "RMSE and MAE use each metric's own unit (wind direction in degrees, rain_prob as a probability). "
-        "'RMSE vs naive' is the improvement over the baseline: positive is better.", "",
-        "| Metric | Model | RMSE | MAE | R2 | RMSE vs naive |", "|---|---|---|---|---|---|",
-    ]
-    for metric in METRIC_ORDER:
-        best = min(results, key=lambda k: results[k][metric]["rmse"])
-        base = results["naive"][metric]["rmse"]
-        for model, scores in ((k, v[metric]) for k, v in results.items()):
-            change = (1 - scores["rmse"] / base) * 100 if base else 0.0
-            star = " (best)" if model == best else ""
-            lines.append(
-                f"| {metric} | {model}{star} | {scores['rmse']:.3f} | {scores['mae']:.3f} | "
-                f"{scores['r2']:.3f} | {change:+.1f}% |"
-            )
-    lines += ["", "## Rain probability AUC (0.5 = guessing, 1.0 = perfect)", ""]
-    for model, metrics in results.items():
-        auc = metrics["rain_prob"]["auc"]
-        lines.append(f"- {model}: {'n/a' if auc is None else f'{auc:.3f}'}")
-    lines += ["", "## Random Forest: top 10 features for AQI", ""]
-    lines += [f"- {name}: {value:.3f}" for name, value in top_features]
-
-    Path("docs").mkdir(exist_ok=True)
-    Path("docs/training_results.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print("\n".join(lines))
+    return clip_predictions(pd.DataFrame(pred, index=X_val.index)), models
 
 
 def main(offline=False):
@@ -122,23 +83,29 @@ def main(offline=False):
     info = (
         f"Training rows: {len(train)} ({train.index.min():%Y-%m-%d} to {train.index.max():%Y-%m-%d}). "
         f"Validation rows: {len(val)} ({val.index.min():%Y-%m-%d} to {val.index.max():%Y-%m-%d}). "
-        "A 24-hour gap separates them."
+        "A 24-hour gap separates them. Ridge and Random Forest predict the change from the current value."
     )
     print(info)
 
-    results = {"naive": evaluate(val, naive_predictions(X_val))}
+    predictions = {"naive": naive_frame(X_val)}
     MODELS_DIR.mkdir(exist_ok=True)
-    forests = {}
-    for kind, label in (("ridge", "ridge"), ("random_forest", "random_forest")):
-        pred, models = fit_and_predict(label, train, X_train, X_val)
-        results[kind] = evaluate(val, pred)
+    forest = {}
+    for kind in ("ridge", "random_forest"):
+        predictions[kind], models = predict_frame(kind, train, X_train, X_val)
         for name, model in models.items():
             joblib.dump(model, MODELS_DIR / f"{kind}_{name}.joblib")
         if kind == "random_forest":
-            forests = models
+            forest = models
 
-    importances = sorted(zip(cols, forests["aqi"].feature_importances_), key=lambda x: -x[1])[:10]
-    write_report(results, info, importances)
+    results = {}
+    for name, pred in predictions.items():
+        save_predictions(name, pred)
+        results[name] = score_all(val, pred)
+
+    top = sorted(zip(cols, forest["aqi"].feature_importances_), key=lambda x: -x[1])[:10]
+    extra = ["", "## Random Forest: top 10 features for the AQI change", ""]
+    extra += [f"- {name}: {value:.3f}" for name, value in top]
+    write_results(results, "docs/training_results.md", "Day 7 results: naive baseline vs classical ML", info, extra)
 
 
 if __name__ == "__main__":
