@@ -6,3 +6,5 @@ hopsworks[python]
 deltalake
 matplotlib
 statsmodels
+scikit-learn
+joblib
