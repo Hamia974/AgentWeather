@@ -51,11 +51,16 @@ def build_training_frame(features_df):
     return train, forecast_only
 
 
-def load_features():
-    """Read all rows of the weather_features group from Hopsworks."""
-    from src.features.feature_store import get_feature_fg
+def load_features(hours=None):
+    """Read the weather_features group from Hopsworks.
+    hours=None reads every row (training). hours=N reads only the last N hours,
+    filtered on the Hopsworks side (much faster; for live forecasting)."""
+    from src.features.feature_store import FEATURE_FG, get_feature_fg, read_window
 
-    df = get_feature_fg().read()
+    if hours is None:
+        df = get_feature_fg().read()
+    else:
+        df = read_window(FEATURE_FG, pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=hours))
     df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
     df = df.drop(columns=["city", "ts_key"], errors="ignore")
     return df.sort_values("timestamp").set_index("timestamp")

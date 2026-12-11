@@ -1,8 +1,367 @@
+# AgentWeather: Progress Log
+
+Data Science Shine Internship Program. Lahore, Pakistan.
+
+This file is the record of what has actually been built. It has five parts:
+
+1. **Status summary**: one line per day.
+2. **Master roadmap (Days 1–30)**: objectives and deliverables for every day.
+3. **Daily log**: what was done each day, including the issues and fixes that feed the project report.
+4. **Verification snapshots**: dated audits of the real project state.
+5. **Entry template**: the required fields for every new daily entry (Day 15 onwards).
+
+Rules for this file: never mark a task completed unless it was implemented, tested and verified. Never invent details for days that were not documented. Correct earlier entries with a dated "Correction" note instead of rewriting them.
+
+---
+
+## 1. Status summary
+
+Last updated: 2026-12-11. Current position: **Day 15 completed. Next: Day 16.**
+
+Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
+
+| Day | Title | Status | Commit dates |
+|---|---|---|---|
+| 1 | Project initialization and environment setup | Not separately documented | 2026-11-29 ("Initial commit", "Initial project structure") |
+| 2–4 | Data collection and feature engineering | Completed | 2026-11-29 to 2026-12-03 |
+| 5 | Historical data backfill | Completed | 2026-12-03 |
+| 6 | Exploratory data analysis | Completed | 2026-12-03 |
+| 7–9 | Machine learning development | Completed | 2026-12-04 |
+| 10 | Model Registry | Completed | 2026-12-04 |
+| 11 | Forecasting system | Completed, with known correctness issues (fixed on Day 16) | 2026-12-06 |
+| 12 | Explainable AI | Completed | 2026-12-06 |
+| 13 | Alert Agent | Completed | 2026-12-06 |
+| 14 | Weather Report and Drift Agents | Completed, with known reliability issues (fixed on Day 17) | 2026-12-06 |
+| 15 | Data recovery and pipeline reliability | Completed | 2026-12-11 |
+| 16 | Forecast and agent correctness | Planned | |
+| 17 | Drift monitoring reliability | Planned | |
+| 18 | LangGraph implementation | Planned | |
+| 19 | Complete agent integration | Planned | |
+| 20 | Training pipeline hardening | Planned | |
+| 21 | Automated retraining | Planned | |
+| 22 | Hourly GitHub Actions workflow | Planned | |
+| 23 | CI/CD and automated quality checks | Planned | |
+| 24 | Reusable inference layer | Planned | |
+| 25 | Streamlit dashboard foundation | Planned | |
+| 26 | Weather and air-quality forecast dashboard | Planned | |
+| 27 | AI agent and model monitoring dashboard | Planned | |
+| 28 | Dashboard deployment | Planned | |
+| 29 | Complete system testing | Planned | |
+| 30 | Final documentation and demonstration | Planned | |
+
+---
+
+## 2. Master roadmap (Days 1–30)
+
+### Project objective
+
+An agentic weather and air-quality forecasting system for Lahore. It forecasts the next 24 hours, writes alerts and weather reports, monitors data and model drift, and shows everything on a dashboard. Data is collected, engineered and stored in Hopsworks. Models are trained, evaluated and registered in Hopsworks. Agents are orchestrated with LangGraph. Workflows are automated.
+
+### Forecast outputs (as implemented)
+
+The roadmap lists AQI, temperature, precipitation, rain probability, humidity, UV index, wind speed and wind direction. Wind speed and wind direction are separate outputs. The code produces **8 outputs**, one registered champion each: `aqi`, `temp`, `precip`, `rain_prob`, `humidity`, `uv_index`, `wind_speed`, `wind_dir`. `rain_prob` is stored as a probability from 0 to 1. Show it as a percentage in the dashboard and reports. Keep all existing metric definitions and model outputs.
+
+### Phase 1: Data reliability and forecasting
+
+#### Day 1: Project initialization and environment setup
+Status: **Not separately documented.** Git shows an initial commit and an initial project structure on 2026-11-29. No progress entry was written, so no further details are recorded here.
+
+#### Days 2–4: Data collection and feature engineering
+Status: **Completed.**
+Deliverables: API integrations (OpenWeather, AQICN, Open-Meteo), data fusion, imputation, feature engineering, hourly Hopsworks pipeline.
+
+#### Day 5: Historical data backfill
+Status: **Completed.**
+Deliverables: Open-Meteo historical weather, CAMS historical air quality, historical feature engineering, data quality report, time-aligned forecasting targets.
+
+#### Day 6: Exploratory data analysis
+Status: **Completed.**
+Deliverables: EDA scripts, charts, statistical analysis, correlation and autocorrelation analysis.
+
+#### Days 7–9: Machine learning development
+Status: **Completed.**
+Deliverables: naive baseline, Ridge, Random Forest, SARIMAX, LSTM, model evaluation and comparison.
+
+#### Day 10: Model Registry
+Status: **Completed.**
+Deliverables: champion selection, eight registered models, registry integration, model versioning and comparison reports.
+
+#### Day 11: Forecasting system
+Status: **Completed, with known correctness issues to fix** (Day 16).
+Deliverables: forecast generation, model loading, naive fallback, Forecast Ledger.
+
+#### Day 12: Explainable AI
+Status: **Completed.**
+Deliverables: SHAP, LIME, explanation reports and charts.
+
+#### Day 13: Alert Agent
+Status: **Completed.**
+Deliverables: weather hazard detection, LLM-generated alert wording, deterministic fallbacks, agent logging.
+
+#### Day 14: Weather Report and Drift Agents
+Status: **Completed, with known reliability issues to fix** (Day 17).
+Deliverables: Weather Report Agent, Drift Agent, PSI data drift, forecast-based model drift, retraining decision logic.
+
+#### Day 15: Data recovery and pipeline reliability
+Status: **Completed** (2026-12-11).
+Objectives:
+1. Implement filtered Hopsworks history reads.
+2. Create a safe `fill_gaps.py` module.
+3. Recover missing hourly records.
+4. Protect existing live observations.
+5. Persist all missing hourly feature records.
+6. Improve hourly pipeline efficiency.
+7. Update CLAUDE.md and progress.md.
+
+Deliverables: `src/features/fill_gaps.py`; updated `src/features/feature_store.py` and `src/features/run_pipeline.py`; updated `src/features/targets.py` if required; offline tests for gap recovery; dry-run report; data recovery verification report.
+
+Safety: dry run is the default. Never overwrite existing observations. Never replace live AQICN AQI with CAMS historical AQI. Do not change feature group versions without justification. Live Hopsworks inserts need explicit approval. Preserve existing data and model artifacts.
+
+Done when: the gap-recovery logic, hourly persistence and verification tests all work correctly.
+
+#### Day 16: Forecast and agent correctness
+Status: **Planned.**
+Objectives:
+1. Implement a shared `future_curve` helper.
+2. Ensure forecasts contain only future target timestamps.
+3. Check data freshness.
+4. Skip alerts and reports when data is stale.
+5. Require sufficient forecast coverage.
+6. Correct the Weather Report Agent's current-weather information.
+7. Update tests.
+
+Deliverables: updated `src/forecast/forecast.py`, `src/agents/alert_agent.py` and `src/agents/report_agent.py`; new or updated tests; forecast correctness documentation.
+
+#### Day 17: Drift monitoring reliability
+Status: **Planned.**
+Objectives:
+1. Calculate drift using actual hourly time windows.
+2. Count live observations separately from historical backfill.
+3. Exclude bootstrap forecasts.
+4. Exclude naive-fallback forecasts from model drift.
+5. Compare forecasts against appropriate actual observations.
+6. Investigate and fix the missing `drift_log` upload.
+7. Implement retraining eligibility safeguards.
+8. Test drift decisions.
+
+Deliverables: updated `src/agents/drift_agent.py`, fixed `drift_log` persistence, drift test cases, drift monitoring report, retraining eligibility rules.
+
+Do not enable automatic retraining until enough real live observations and resolved forecasts exist.
+
+### Phase 2: LangGraph agent orchestration
+
+#### Day 18: LangGraph implementation
+Status: **Planned.**
+Objectives:
+1. Install and configure LangGraph.
+2. Design a shared `AgentState`.
+3. Create graph nodes for forecast processing, the Alert Agent, the Weather Report Agent and the Drift Agent.
+4. Define the graph edges.
+5. Implement conditional routing.
+6. Handle failures and fallback decisions.
+7. Preserve existing standalone agent functionality.
+
+Deliverables: LangGraph dependencies, `src/agents/graph.py`, `src/agents/state.py`, graph tests, architecture documentation. Do not rewrite existing agent logic unnecessarily.
+
+#### Day 19: Complete agent integration
+Status: **Planned.**
+Objectives:
+1. Integrate all agents into the graph.
+2. Define the execution order.
+3. Connect agent outputs.
+4. Add decision logging.
+5. Add error recovery.
+6. Test complete graph execution.
+7. Verify alert and report generation.
+8. Verify drift decisions.
+
+Deliverables: working LangGraph orchestration, integration tests, sample agent execution logs, updated architecture diagram.
+
+### Phase 3: Training automation and MLOps
+
+#### Day 20: Training pipeline hardening
+Status: **Planned.** Improve the existing scripts in `src/training/` (`train_classical.py`, `train_lstm.py`, `train_sarimax.py`, `select_best.py`, `champions.py`, `registry.py`, `scoring.py`). Do not create duplicates.
+Objectives:
+1. Make training reproducible.
+2. Validate training datasets.
+3. Check missing values and feature compatibility.
+4. Ensure time-based train/validation splitting.
+5. Evaluate against the naive baseline.
+6. Preserve the champion selection rules.
+7. Verify Hopsworks Registry uploads.
+8. Record model versions and metrics.
+
+Deliverables: verified training pipeline, reproducible training commands, model evaluation reports, registry upload verification, training tests. Do not replace a champion unless the candidate passes the existing validation criteria.
+
+#### Day 21: Automated retraining
+Status: **Planned.**
+Objectives:
+1. Connect the Drift Agent's retraining decisions to training execution.
+2. Implement a controlled retraining workflow.
+3. Add data sufficiency checks.
+4. Run training when eligible.
+5. Compare candidates against the existing champions.
+6. Register only qualifying models.
+7. Record model versions and decisions.
+
+Deliverables: retraining workflow, eligibility checks, model evaluation artifacts, registry verification, failure handling. Automatic retraining stays disabled until enough live data exists and the project owner approves enabling it.
+
+#### Day 22: Hourly GitHub Actions workflow
+Status: **Planned.**
+Objectives:
+1. Create an hourly scheduled workflow.
+2. Configure Python 3.12.
+3. Install only the necessary dependencies.
+4. Configure repository secrets.
+5. Run the sequence `fill_gaps` → `run_pipeline` → `run_forecast` → LangGraph agent execution.
+6. Add concurrency controls.
+7. Add timeout handling.
+8. Preserve execution logs.
+9. Handle missed scheduled runs through gap recovery.
+
+Deliverables: `.github/workflows/hourly_pipeline.yml`, updated environment documentation, GitHub Secrets instructions, workflow test report.
+
+#### Day 23: CI/CD and automated quality checks
+Status: **Planned.**
+Objectives:
+1. Add automated offline tests.
+2. Configure a GitHub Actions test workflow.
+3. Pin important dependency versions.
+4. Verify a clean install on Python 3.12.
+5. Check imports from a fresh clone.
+6. Add code-quality checks where appropriate.
+7. Add workflow artifacts.
+8. Document deployment and rollback procedures.
+
+Deliverables: CI workflow, dependency configuration, automated test results, clean-install verification, CI/CD documentation.
+
+### Phase 4: Inference and user interface
+
+#### Day 24: Reusable inference layer
+Status: **Planned.**
+Objectives:
+1. Create a reusable prediction interface.
+2. Load the registered champion models.
+3. Validate input features.
+4. Generate 24-hour predictions.
+5. Handle unavailable models.
+6. Return structured forecast results.
+7. Keep inference independent of the dashboard.
+
+Deliverables: reusable inference module, inference tests, model loading verification, example prediction output. FastAPI is optional: build it only if a separate API is genuinely needed.
+
+#### Day 25: Streamlit dashboard foundation
+Status: **Planned.**
+Objectives:
+1. Set up Streamlit.
+2. Design the dashboard layout.
+3. Add the project title and city information.
+4. Display current weather conditions.
+5. Display the current AQI.
+6. Add metric cards.
+7. Connect the dashboard to the inference and data layers.
+
+Deliverables: `dashboard/app.py`, dashboard components, responsive layout, working data integration.
+
+#### Day 26: Weather and air-quality forecast dashboard
+Status: **Planned.**
+Objectives:
+1. 24-hour temperature forecast.
+2. AQI forecast.
+3. Humidity forecast.
+4. Rainfall and rain probability.
+5. UV forecast.
+6. Wind speed and direction.
+7. Interactive charts.
+8. Forecast timestamps and data freshness.
+
+Deliverables: interactive forecasting dashboard, weather and AQI charts, forecast data integration.
+
+#### Day 27: AI agent and model monitoring dashboard
+Status: **Planned.**
+Objectives:
+1. Active weather alerts.
+2. Generated weather reports.
+3. Agent decisions.
+4. LLM success and failure information.
+5. Data drift and model drift.
+6. Model performance metrics.
+7. SHAP explainability visualizations.
+8. Model version and last update.
+
+Deliverables: monitoring dashboard with sections for agent activity, drift visualizations, model performance and explainability.
+
+#### Day 28: Dashboard deployment
+Status: **Planned.**
+Objectives:
+1. Select a deployment platform.
+2. Configure environment variables and secrets.
+3. Deploy the Streamlit app.
+4. Connect it to the required data sources.
+5. Verify model and feature access.
+6. Test the app remotely.
+7. Document deployment instructions.
+
+Deliverables: deployed dashboard, deployment configuration, secrets documentation, deployment verification report. No API keys or Hopsworks credentials in source code.
+
+### Phase 5: Final testing and project delivery
+
+#### Day 29: Complete system testing
+Status: **Planned.**
+Objectives: test the following.
+1. Offline tests.
+2. Data ingestion.
+3. Feature engineering.
+4. Forecasting.
+5. Model loading.
+6. LangGraph orchestration.
+7. Alert Agent.
+8. Weather Report Agent.
+9. Drift Agent.
+10. Retraining safeguards.
+11. GitHub Actions.
+12. Dashboard functionality.
+13. Failure scenarios and recovery.
+
+Deliverables: end-to-end test report, bug-fix documentation, final verification checklist, updated README.
+
+#### Day 30: Final project documentation and demonstration
+Status: **Planned.**
+Objectives: document the following.
+1. Complete project documentation.
+2. System architecture.
+3. The data pipeline.
+4. Model development and evaluation.
+5. Hopsworks Feature Store and Model Registry.
+6. LangGraph agent orchestration.
+7. Monitoring and retraining.
+8. Deployment.
+9. Limitations and future improvements.
+10. Demonstration steps.
+
+Deliverables: complete README.md, final project report, architecture diagram, model comparison summary, agent workflow documentation, deployment guide, final demo checklist, clean GitHub repository.
+
+---
+
+## 3. Daily log
+
+Entries for Days 2–14 are kept exactly as originally written. Only headings, commit dates and dated correction notes were added.
+
+### Day 1
+
+Not separately documented.
+
+### Day 2 (commits: 2026-11-29)
+
 Day 2: Wrote fetch_data.py that collects current weather, air pollution and UV for Lahore from three APIs. If one API fails it returns missing values instead of crashing. I added Open-Meteo for UV because OpenWeather's UV is paid, and it will also help with historical backfill later.
+
+### Day 3 (commits: 2026-11-30)
 
 Day 3: Built fusion (source priority, AQICN first for AQI with PM2.5 fallback), imputation (hourly grid, interpolation up to 6 hours, median fallback, _imputed flags) and feature engineering (hour/day/month, sin/cos encodings, rolling means, rate of change). Found that OpenWeather and AQICN disagree on PM2.5/AQI, so raw columns are kept as separate features.
 
 Issue: pip install hopsworks failed on Python 3.13 ("No matching distribution found"). Fix: created a Python 3.12 virtual environment. This goes in the report's "issues and fixes" section.
+
+### Day 4 (commits: 2026-12-02 to 2026-12-03)
 
 Day 4 done: Hourly feature pipeline runs end to end and saves to Hopsworks (raw_observations v2, weather_features v2).
 Issues and fixes (for the report):
@@ -12,28 +371,232 @@ pip install hopsworks failed on Python 3.13, so I used a Python 3.12 virtual env
 "delta library is not installed" was fixed by installing deltalake.
 Direct DELTA writes from my laptop failed with "RPC listener disconnected", so I switched to HUDI format, which writes through a cloud job.
 
+### Day 5 (commits: 2026-12-03)
+
 Day 5: Built the historical backfill. Open-Meteo supplies 180 days of hourly weather and air quality for Lahore. It runs through the same impute and feature code as the live pipeline, and a data quality report is saved. Targets are made by shifting time by 24 hours (not row counts), so gaps can't misalign them. The newest 24 hours are kept for forecasting only. A test proves this.
 Report notes: History uses modelled CAMS AQI, while live uses AQICN station AQI, so a bias check is planned once enough live data exists. Models will use only core metrics and engineered features, because history can't supply aqicn_* and ow_* columns.
 
+### Day 6 (commits: 2026-12-03)
+
 Day 6: Wrote the EDA script. For each metric it draws a time series, distribution, hour-of-day and monthly patterns, and autocorrelation, and it computes outliers, a stationarity test and the naive 24-hour baseline score. Special handling: rain is zero-inflated (rainy-hour charts), wind direction is circular (wind rose, sin/cos). Charts are in docs/eda/ and will be reused on the dashboard.
+
+### Day 7 (commits: 2026-12-04)
 
 Day 7: Built the training pipeline: time-based 80/20 split with a 24h gap, naive baseline (value 24h before the target), Ridge and Random Forest for all metrics, scored with RMSE, MAE and R². Wind direction is predicted as sin/cos and scored with circular error. Rain probability uses a classifier (also scored by AUC). month and day_of_week are excluded from features because only about 6 months of data exist. Results in docs/training_results.md.
 Day 7b: First results showed ML models losing to the naive baseline because training (Jun to Oct) and validation (Nov) were different seasons, and tree models can't extrapolate. Fixes: backfilled 730 days so training includes a full winter, and models now predict the change from the current value. Rain validation was almost rain-free, so rain metrics were unreliable then.
 
+### Day 8 (commits: 2026-12-04)
+
 Day 8: Added SARIMA(1,0,1)(0,1,1,24) per metric. Parameters are fitted once on the last 60 training days and then rolled forward with real observations, never re-fitted. Compared with naive, Ridge and Random Forest on the same origins via shared prediction files. SARIMAX gives no rain probability.
 
+### Day 9 (commits: 2026-12-04)
+
 Day 9: Added a multi-output PyTorch LSTM (2 layers, 64 units, 48-hour input). It predicts the 24h change for 8 quantities plus rain probability. Inputs are scaled with training-period statistics only. Early stopping uses the last 15% of the training period, not the validation period. Compared against naive, Ridge, Random Forest and SARIMAX on the same forecast origins.
+
+### Day 10 (commits: 2026-12-04)
 
 Day 10: Added the Model Registry step. For each of the 8 outputs the best of Ridge and Random Forest is stored as agentweather_<metric> in Hopsworks. A new model replaces the champion only if it scores better on the same validation data, because the champion is re-scored on today's validation set each time. SARIMAX and LSTM stay in the model comparison but are not registered, since they can't run cheaply in the hourly job and they won 1 and 0 metrics. Decisions are logged in docs/registry_decisions.md. Tested with unit tests and a full local-registry run.
 For the report: Hopsworks library calls for the registry were not covered by local tests; the decision logic was.
 
+### Day 11 (commits: 2026-12-06)
+
 Day 11: Added the hourly forecast job. It loads the newest features and the 8 champion models from the Model Registry, predicts every metric 24 hours ahead, and writes one row per metric to the Forecast Ledger (a Hopsworks feature group with origin time, target time, metric, value, model type and version). Fallbacks: a missing, failed or not-better-than-naive champion, or a row with missing inputs, uses "same as now" and is labelled naive_fallback. It warns when data is more than 3 hours old. The next-24-hours curve is built from ledger rows whose target time is in the future. --bootstrap fills the last 24 origins once (retro-computed, flagged by run ID).
 
+> **Correction (2026-12-11):** No code builds the next-24-hours curve from future ledger rows. The Alert and Report agents call `make_forecast(..., n_origins=24)` on the last 24 feature *rows* and never keep only targets after now. With gaps in the data, the curve can contain past target hours. To be fixed on Day 16.
+
+### Day 12 (commits: 2026-12-06)
+
 Day 12: Added explainability with SHAP (global importance and beeswarm charts, from 400 validation hours) and LIME (reasons for the newest forecast). Linear champions use exact LinearExplainer; forest champions use TreeExplainer. Models predict the 24h change, so explanations describe the change. Wind direction is explained via sin/cos parts. Related features share credit (for example aqi, aqi_roll_3h, aqi_roll_24h), so I group them when interpreting. Outputs are in docs/explain/. Tested that both methods find the real driver in synthetic models.
+
+### Day 13 (commits: 2026-12-06)
 
 Day 13: Built the logging foundation (agent call log with prompt, response, latency and status; failure log; decision log, all uploaded once per run and backed up locally) and the Alert Agent. Fixed rules in one file decide hazards (AQI, heat, cold, UV, wind, heavy rain, rain likely, fog, humid heat) on the worst hour of the next 24 hours. The LLM (Groq, openai/gpt-oss-20b) only writes the wording for three audiences. Fallbacks: retries on timeouts, 429 and 5xx, no retry on a wrong key, and deterministic templates when the call fails, the JSON is invalid, or the text contains a number that isn't in the facts. A "new alert" flag marks hazards that are new or more severe than the previous run.
 Issue and fix: Groq deprecated the Llama models I planned to use (August 2026), so the model is configurable in .env and defaults to openai/gpt-oss-20b.
 For the report: measure from the logs: LLM success rate, failures by status, latency, and how often LLM text is rejected for invented numbers.
 
+### Day 14 (commits: 2026-12-06)
+
 Day 14: Added the Weather Report Agent (news-style report from the forecast and alerts; LLM text is rejected for broken JSON, wrong length, invented numbers or a missing alert; template fallback; runs daily after 06:00 Pakistan time and after a new alert) and the Drift Agent. Data drift uses PSI on 8 features, comparing the last 7 days with training data from the same season. Model drift divides recent forecast RMSE (forecasts matched with actual observations from the Forecast Ledger) by the champion's validation RMSE. Thresholds: PSI 0.10 and 0.25, ratio 1.25 and 1.5. Retraining is requested when any model drifts or 3 or more data features drift together, at most once per 24 hours. Every check goes to the drift log; the team alert is written to drift_report.md.
 For the report: live AQI (AQICN station) differs from training AQI (modelled CAMS), so AQI data drift is expected to appear; model drift needs about a day of hourly forecasts before it can be judged.
+
+> **Correction (2026-12-11):** The `drift_log` feature group does not exist in Hopsworks, although the drift agent ran in non-dry mode (it wrote `drift_report.md`). The upload failed and the code only printed a warning, so the 24-hour retrain cooldown never takes effect. The "last 7 days" are the last 168 *rows*, not hours, so the 2026-12-06 check compared 167 backfill rows and 1 live row. To be fixed on Day 17.
+
+### Day 15: Data recovery and pipeline reliability (2026-12-11)
+
+Status: **Completed.** The live recovery was approved, inserted and verified. Details: `docs/data_recovery_verification.md`.
+
+Objectives:
+- Filtered Hopsworks reads.
+- A safe `fill_gaps.py` (dry run by default).
+- Recover the missing hours without touching live observations.
+- Save every missing hourly feature row.
+- Make the hourly pipeline more efficient.
+
+Implementation details:
+- **`feature_store.py`**:
+  - `read_window(name, start, end, columns)` filters on the Hopsworks side, so only the time window is downloaded, not the whole table. It reads with `get_feature_group`, which never creates a group, and retries 3 times.
+  - `read_raw_window` reads raw rows for a time window, and `existing_hours` returns the timestamps a group already has.
+  - `read_raw_history` now uses the filtered read.
+  - `write_raw` and `write_features` got a `wait=` option.
+- **`targets.py`**: `load_features(hours=N)` reads only the last N hours. The default (`None`) still reads everything, for training, so existing callers behave exactly as before.
+- **`history.py`**: new `fetch_range(start_date, end_date)`. `fetch_history` now uses it and returns the same result as before.
+- **New `fill_gaps.py`**:
+  - `plan_gap_fill` is a pure function, tested offline. It plans raw rows only for hours missing in `raw_observations`, using Open-Meteo weather and CAMS air quality.
+  - Feature rows are built with the same impute and engineer code as the live pipeline, with 48h of context so rolling features are correct. They are written only for missing hours, plus placeholder rows that now have recovered data.
+  - `check_no_overlap` refuses to write any existing hour. It runs while planning and again just before the insert.
+  - `--apply` takes a snapshot of the live rows before and after the insert and stops with an error if they differ.
+  - The current hour is never filled; it belongs to the live pipeline.
+  - Outputs: `docs/gap_recovery_report.md`, `data/fill_gaps/planned_raw.csv` and `data/fill_gaps/planned_features.csv`.
+- **`run_pipeline.py`**:
+  - reads 72h of raw history with a time filter instead of the whole table;
+  - `rows_to_save` saves the newest hour plus every hour of the last 48h that `weather_features` is missing;
+  - an hour with no raw data is saved as a placeholder (all `<core>_imputed` flags True), which `fill_gaps` replaces later;
+  - if the existing-hours read fails, it falls back to saving only the newest hour, the old behaviour.
+- **No schema or feature group version changed.** Planned feature columns are identical to the existing `weather_features` columns.
+- **How to tell live rows from modelled rows:** in `raw_observations`, `aqicn_aqi` or `ow_temp` is filled only by the live APIs, so no new column was needed.
+
+Files created:
+- `src/features/fill_gaps.py`
+- `src/features/fill_gaps_test.py`
+- `docs/gap_recovery_report.md` (the report from the latest run; regenerated every run)
+- `docs/data_recovery_verification.md` (verification of the live recovery)
+
+Files modified:
+- `src/features/feature_store.py`
+- `src/features/run_pipeline.py`
+- `src/features/targets.py`
+- `src/features/history.py`
+- `CLAUDE.md`
+- `docs/progress.md`
+
+Commands executed:
+- Offline test: `python -m src.features.fill_gaps_test`
+- Regression tests: `pipeline_test`, `targets_test`, `forecast_test`, `drift_test`
+- Dry run, read-only: `python -m src.features.fill_gaps --start 2026-12-04T07:00`
+- Read-only Hopsworks probe of the filtered query types (a scratch script, not part of the project)
+- Live recovery, approved: `python -m src.features.fill_gaps --start 2026-12-04T07:00 --apply`. It took 3 runs; see the issues below.
+- Verification: `python -m src.features.fill_gaps --start 2026-12-04T07:00 --end 2026-12-11T17:00 --verify`, plus a read-back comparison
+- Full offline suite: all 11 test modules
+
+Test results (actual output):
+- `fill_gaps_test`: "All gap recovery checks passed." It has 12 checks:
+  - only missing raw hours are planned, and no existing hour;
+  - the live AQICN row keeps AQI 300;
+  - recovered hours carry Open-Meteo values and are not flagged as imputed;
+  - placeholders are replaced and real feature rows are kept;
+  - the rolling 3h mean uses real context;
+  - hours Open-Meteo lacks are reported, not written;
+  - nothing is written when nothing is missing;
+  - the overlap guard raises an error;
+  - the current hour is excluded;
+  - `rows_to_save` keeps the newest hour plus missing hours of the last 48h only;
+  - a raw gap becomes a placeholder.
+- **Full offline suite: all 11 test modules pass.** That is the 10 existing ones plus `fill_gaps_test`.
+- **Live recovery:**
+  - 178 raw rows and 178 feature rows inserted for 2026-12-04 07:00 → 12-06 04:00 and 2026-12-06 06:00 → 12-11 17:00 UTC. That is 177 from the dry run, plus the 17:00 hour that had completed by the time of the apply run.
+  - Both Hopsworks jobs SUCCEEDED.
+- **`--verify`:** both feature groups have 179/179 hours, 0 missing.
+- **Read-back:**
+  - the live row (2026-12-06 05:00) is unchanged: `aqicn_aqi` 319.0, `ow_temp` 14.99;
+  - stored feature values equal the planned values (largest difference 2.8e-14);
+  - 0 recovered rows are flagged as imputed.
+- **Dry run** (window 2026-12-04 07:00 → 2026-12-11 16:00 UTC, 178 hours):
+  - 177 raw rows and 177 feature rows planned: 2026-12-04 07:00 → 2026-12-06 04:00 (46 h) and 2026-12-06 06:00 → 2026-12-11 16:00 (131 h).
+  - 0 unrecoverable hours.
+  - 1 live row excluded and kept unchanged: 2026-12-06 05:00, AQICN AQI 319.
+  - Planned feature columns are identical to `weather_features`.
+  - 0 imputed flags and 0 NaN in the model inputs.
+  - At the join with the backfill, AQI is 261 at 06:00 (existing) and 261 at 07:00 (recovered).
+
+Issues encountered and fixes applied (for the report):
+- **Windows console encoding.** The first dry run crashed printing "→" (UnicodeEncodeError, cp1252). Fix: plain ASCII "->" in printed output.
+- **Query service timeout.** The second dry run failed with "Deadline Exceeded" from the Hopsworks Query Service on its first query. A probe showed the first query of a session took 32 s, while the later filtered reads took 2–3 s each: timestamp only, 5 columns, and all columns. So it was a cold-start timeout, not a filter problem. Fix: `read_window` retries 3 times with 10 s and 20 s waits.
+- **Kafka timeout on the first apply run.** The Hopsworks client failed with `KafkaException: Failed to get metadata: Local: Timed out` while getting Kafka offsets. In hsfs this happens before any data is sent, so nothing was written. Re-running was safe, because the plan is rebuilt from the current Hopsworks state and the overlap check runs again.
+- **Bug found in the live write path on the second apply run.** All 178 raw rows were inserted (job SUCCEEDED). The feature insert then failed with `KeyError: 'timestamp'` before sending any data, because `features.loc[DatetimeIndex]` drops the index name.
+  - Fix: `rename_axis("timestamp")`, plus a new offline check that runs the real write path (`reset_index` + `_add_keys`).
+  - The third run planned 0 raw rows, because they now existed, and inserted the 178 feature rows from the stored raw data. This shows the recovery repairs itself after a partial failure.
+  - Lesson for the report: test the exact write path offline, not just the planning logic.
+- **Station vs modelled AQI.** The live AQICN AQI at 2026-12-06 05:00 is 319, while CAMS gives 187 and 182 for the hours on either side. This confirms the station-vs-model bias noted on Day 5, and is why recovered CAMS values must never replace live rows.
+
+Remaining tasks:
+- None for Day 15.
+- Until the hourly workflow exists (Day 22), new gaps appear whenever the pipeline is not run. Run `fill_gaps --apply` before `run_pipeline` to repair them.
+
+---
+
+## 4. Verification snapshots
+
+### Pre-Day-15 audit and verification (2026-12-11)
+
+These are read-only checks. Nothing was written to Hopsworks.
+
+**Git**
+- Commit `b54764e` (2026-12-11) started tracking `src/features/schema.py`, `src/utils/hopsworks_client.py`, `src/features/run_pipeline.py`, `docs/progress.md` and `CLAUDE.md`. Before that, committed code imported these modules but they were missing from the repository, so a fresh clone could not import it.
+
+**Offline tests**
+- All 10 offline test scripts passed:
+  - `pipeline_test`, `targets_test`, `training_test`, `lstm_test`, `registry_test`;
+  - `forecast_test`, `explain_test`, `alert_test`, `report_test`, `drift_test`.
+
+**Hopsworks state on 2026-12-11, around 16:00 UTC**
+- `raw_observations` v2 has 17,576 rows and `weather_features` v2 has 17,528 rows. In both, the newest row is **2026-12-06 05:00 UTC**, the only live (AQICN) hour after the backfill ended.
+- **177 hourly rows are missing**:
+  - 2026-12-04 07:00 → 2026-12-06 04:00 (46 h);
+  - 2026-12-06 06:00 → 2026-12-11 16:00 (131 h, still growing).
+- Open-Meteo (forecast API with `past_days`, the air-quality API and the archive API) returned complete data for every one of these hours, so all of them can be recovered.
+- **`forecast_ledger` v1** has one bootstrap run (23 forecast origins, 2026-12-03 08:00 → 2026-12-04 06:00) and one live run (origin 2026-12-06 05:00).
+  - The bootstrap forecasts used the champion models (Ridge or Random Forest).
+  - The live run used `naive_fallback` for all 8 metrics, because its 24h lag inputs fall in the gap.
+  - No forecast targets a future hour.
+- **Model Registry:** 8 models, each at version 1.
+- **Agent feature groups:**
+  - `alerts`: 2 rows.
+  - `weather_reports`: 1 row.
+  - `agent_call_log`: 1 row.
+  - `agent_decision_log`: 4 rows.
+  - `agent_failure_log`: not created yet (expected: no LLM call has failed).
+  - `drift_log`: missing (see the Day 14 correction).
+- Reading a whole 17.5k-row table took several minutes, even for one column. Small agent tables took 4–10 s each.
+
+**Other findings**
+- `run_pipeline.py` saves only the newest engineered row, so imputed hours are never stored.
+- `read_raw_history` downloads the whole raw table every hour.
+- The local `data/features_cache.csv` ends at the same hour as Hopsworks.
+- Backfill AQI reaches 542, above the forecast cap of 500.
+
+**Planned fixes:** Day 15 (data recovery and pipeline), Day 16 (forecast and agent correctness), Day 17 (drift reliability).
+
+---
+
+## 5. Entry template (Day 15 onwards)
+
+Copy this for every new day. Fill it with what actually happened.
+
+```
+### Day N: <title> (<YYYY-MM-DD>)
+
+Status: Completed / Partially completed / Pending
+
+Objectives:
+- ...
+
+Implementation details:
+- ...
+
+Files created:
+- ...
+Files modified:
+- ...
+
+Commands executed:
+- ...
+
+Test results (actual output):
+- ...
+
+Issues encountered and fixes applied (for the report):
+- ...
+
+Remaining tasks:
+- ...
+```

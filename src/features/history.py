@@ -123,16 +123,20 @@ def to_raw_schema(df):
     return out
 
 
+def fetch_range(start, end):
+    """Hourly history (raw schema) from date `start` to date `end`, inclusive (UTC dates)."""
+    weather = fetch_weather(start, end)
+    air = fetch_air(start, end)
+    df = weather.merge(air, on="timestamp", how="outer").sort_values("timestamp")
+    return to_raw_schema(df).reset_index(drop=True)
+
+
 def fetch_history(days):
     """Hourly history for the last `days` days, up to the current UTC hour."""
     now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
     start = (now - timedelta(days=days)).date()
-    end = now.date()
 
-    weather = fetch_weather(start, end)
-    air = fetch_air(start, end)
-    df = weather.merge(air, on="timestamp", how="outer").sort_values("timestamp")
-
+    df = fetch_range(start, now.date())
     start_ts = pd.Timestamp(start, tz="UTC")
     df = df[(df["timestamp"] >= start_ts) & (df["timestamp"] <= now)]
-    return to_raw_schema(df).reset_index(drop=True)
+    return df.reset_index(drop=True)

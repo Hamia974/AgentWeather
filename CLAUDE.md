@@ -4,33 +4,183 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-AgentWeather: an agentic multi-metric weather and air-quality forecasting system for Lahore (coords fixed in `src/utils/config.py`). Only the hourly **feature pipeline** exists so far. `src/agents/`, `src/training/`, `dashboard/`, `notebooks/` and `.github/workflows/` are empty placeholders for later stages. `docs/progress.md` is a day-by-day log whose "issues and fixes" entries feed a project report. Add new entries there when you resolve a notable environment or infra problem.
+AgentWeather is an agentic weather and air-quality forecasting system for Lahore. The coordinates are fixed in `src/utils/config.py`. It is a 30-day Data Science Shine Internship project.
+
+The system forecasts 8 outputs 24 hours ahead: `aqi`, `temp`, `precip`, `rain_prob` (stored as 0–1, shown as %), `humidity`, `uv_index`, `wind_speed` and `wind_dir`. Keep these metric definitions.
+
+Built so far (Days 2–14):
+- the hourly feature pipeline and a 2-year backfill;
+- EDA;
+- five model families compared;
+- 8 champions in the Hopsworks Model Registry;
+- the hourly forecast job and the Forecast Ledger;
+- SHAP and LIME explanations;
+- three standalone agents (Alert, Weather Report, Drift).
+
+Not built yet:
+- LangGraph orchestration;
+- GitHub Actions workflows (`.github/workflows/` is empty);
+- the Streamlit dashboard (`dashboard/` is empty);
+- notebooks (`notebooks/` is empty).
+
+## Roadmap and status
+
+The full objectives and deliverables for every day are in **`docs/progress.md`, section 2**. That file is the master record, and its daily log feeds the project report. Read it, and check `git status`, before starting any day.
+
+| Day | Title | Status |
+|---|---|---|
+| 1 | Project initialization | Not separately documented |
+| 2–4 | Data collection and feature engineering | Completed |
+| 5 | Historical backfill | Completed |
+| 6 | EDA | Completed |
+| 7–9 | ML: naive, Ridge, RF, SARIMAX, LSTM | Completed |
+| 10 | Model Registry | Completed |
+| 11 | Forecasting system | Completed, known correctness issues (fixed on Day 16) |
+| 12 | Explainable AI | Completed |
+| 13 | Alert Agent | Completed |
+| 14 | Weather Report and Drift Agents | Completed, known reliability issues (fixed on Day 17) |
+| 15 | Data recovery and pipeline reliability (`fill_gaps.py`, filtered reads, persist all missing hours) | Completed |
+| 16 | Forecast and agent correctness (`future_curve`, freshness, coverage) | **Next** |
+| 17 | Drift monitoring reliability (time windows, live-only counts, `drift_log` fix) | Planned |
+| 18 | LangGraph implementation (`src/agents/graph.py`, `state.py`) | Planned |
+| 19 | Complete agent integration | Planned |
+| 20 | Training pipeline hardening (improve the existing `src/training/` scripts; no duplicates) | Planned |
+| 21 | Automated retraining (stays disabled until approved) | Planned |
+| 22 | Hourly GitHub Actions workflow (`fill_gaps` → `run_pipeline` → `run_forecast` → graph) | Planned |
+| 23 | CI/CD, pinned dependencies, clean-install check | Planned |
+| 24 | Reusable inference layer | Planned |
+| 25 | Streamlit dashboard foundation | Planned |
+| 26 | Forecast dashboard | Planned |
+| 27 | Agent and model monitoring dashboard | Planned |
+| 28 | Dashboard deployment | Planned |
+| 29 | Complete system testing | Planned |
+| 30 | Final documentation and demonstration | Planned |
+
+## Working rules
+
+The user is a CS student learning data engineering, ML and AI. Explain what each significant module does, why it is needed, its key functions, and how to verify it.
+
+1. **Inspect before implementing.** Read this file, `docs/progress.md`, the relevant code and `git status`. Never assume a task is undone without checking the code.
+2. **One day at a time.** Finish, test and document the current day, then wait for approval before starting the next.
+3. **Preserve existing work.** Do not rebuild working modules, delete files, overwrite `data/`, `models/` or `logs/`, or change feature group schemas or versions without approval and a stated reason.
+4. **Approval needed for:**
+   - live Hopsworks writes, including inserts, registering models and running the live pipeline or agents without `--dry-run`;
+   - expensive training;
+   - destructive commands;
+   - deploying;
+   - changing GitHub settings;
+   - committing or pushing.
+
+   Never force-push or rewrite history.
+5. **Data safety.** Gap recovery defaults to dry run. Never overwrite an existing observation. Never replace live AQICN AQI with modelled CAMS AQI. A Hopsworks insert upserts on the primary key, so insert only keys that do not exist yet.
+6. **Secrets.** Never print, log or commit key values. CI uses GitHub repository secrets. `.env.example` lists variable names only.
+7. **End of each day.** Add an entry to `docs/progress.md` using the template in its section 5: date, objectives, files, commands, actual test results, issues and fixes, remaining tasks. Update this file only when guidance or architecture changes. Never mark incomplete work as completed.
+8. **Corrections.** Fix a wrong progress entry with a dated "Correction" note, not by rewriting it.
 
 ## Environment and commands
 
 - Use **Python 3.12** (`.venv/`). `hopsworks` has no wheels for Python 3.13.
-- Install: `pip install -r requirements.txt`
-- Secrets go in `.env` (template: `.env.example`): `OPENWEATHER_API_KEY`, `AQICN_API_KEY`, `HOPSWORKS_API_KEY`, `GROQ_API_KEY` (reserved for the agent stage), and an optional `HOPSWORKS_PROJECT`. The Hopsworks API key must belong to an existing project.
-- Imports are absolute from the repo root (`from src.features...`), so run modules with `-m` from the repo root:
-  - Full hourly pipeline (writes to Hopsworks): `python -m src.features.run_pipeline`
-  - Fetch-only smoke check (no writes): `python -m src.features.fetch_data`
-  - Offline pipeline test with synthetic gappy data (no API or Hopsworks calls): `python -m src.features.pipeline_test`
-- There's no pytest suite, linter or CI config yet. `pipeline_test.py` is a print-based script, not a test framework.
+- Install with `pip install -r requirements.txt`. Versions are not pinned yet (Day 23). The registry models were pickled with scikit-learn 1.9.1.
+- Secrets go in `.env`; the template is `.env.example`.
+  - Required: `OPENWEATHER_API_KEY`, `AQICN_API_KEY`, `HOPSWORKS_API_KEY`, `GROQ_API_KEY`.
+  - Optional: `HOPSWORKS_PROJECT`, `GROQ_MODEL` (default `openai/gpt-oss-20b`), `ALERT_WEBHOOK_URL` (read by `drift_agent`).
+  - The Hopsworks API key must belong to an existing project.
+- Imports are absolute from the repo root (`from src.features...`), so run modules with `-m` from the repo root.
+
+Feature pipeline:
+- Full hourly pipeline (**writes to Hopsworks**): `python -m src.features.run_pipeline`
+- Fetch only, no writes: `python -m src.features.fetch_data`
+- Backfill: `python -m src.features.backfill --days N --dry-run`. Without `--dry-run` it uploads and overwrites existing hours. Do not re-run it over live data.
+- Gap recovery (Day 15). It is a dry run by default. It writes `docs/gap_recovery_report.md` and the plan files in `data/fill_gaps/`.
+  - Check the last 48 hours: `python -m src.features.fill_gaps`
+  - Check from a date: `python -m src.features.fill_gaps --start 2026-12-04T07:00`
+  - Add `--apply` to write to Hopsworks (**needs approval**), or `--verify` to re-read and list any hours still missing.
+  - Hourly order: run `fill_gaps --apply` before `run_pipeline`.
+
+Training. Most scripts accept `--offline`, which uses `data/features_cache.csv`:
+- `python -m src.training.train_classical`, `train_sarimax` and `train_lstm`
+- `python -m src.training.select_best --offline --dry-run`. Add `--local` to use the local registry.
+
+Forecast:
+- `python -m src.forecast.run_forecast --dry-run`
+- `--bootstrap` was run once already. Do not repeat it.
+
+Agents, each with `--dry-run`, plus `--no-llm` for templates only:
+- `python -m src.agents.alert_agent`
+- `python -m src.agents.report_agent --trigger auto`
+- `python -m src.agents.drift_agent`. The extra option `--threshold-scale 0.1` forces drift for a demo.
+
+Explainability: `python -m src.explain.explain --offline`
+
+**Offline tests.** These are print-and-assert scripts, not pytest. They make no API or Hopsworks calls and write only to temporary folders. Run each with `python -m <module>`:
+- `src.features.pipeline_test`, `src.features.targets_test`, `src.features.fill_gaps_test`
+- `src.training.training_test`, `src.training.lstm_test`, `src.training.registry_test`
+- `src.forecast.forecast_test`, `src.explain.explain_test`
+- `src.agents.alert_test`, `src.agents.report_test`, `src.agents.drift_test`
+
+There is no linter or CI yet (Day 23).
 
 ## Feature pipeline architecture
 
 `run_pipeline.run()` runs one hourly step:
 
-1. **Fetch** (`fetch_data.py`): three sources go into one flat dict with prefixed keys: OpenWeather (`ow_*`, weather + air pollution), AQICN (`aqicn_*`) and Open-Meteo (`uv_index`, free, and also intended for historical backfill). The timestamp is truncated to the UTC hour. A failed source simply leaves its keys out (`_get_json` returns `None`); it never raises.
-2. **Fuse** (`fuse.py`): `CORE_PRIORITY` fills the 7 core metrics (`temp, humidity, wind_speed, wind_dir, precip, uv_index, aqi`) from the first non-null source. AQI falls back to US-EPA conversion of `ow_pm2_5`. All raw source columns are kept as extra features on purpose, because the sources disagree on PM2.5/AQI.
-3. **Reindex to schema** (`schema.py` + `feature_store.to_raw_frame`): Hopsworks needs identical columns on every insert, so frames are always reindexed to `RAW_COLUMNS` and cast to float. **If a source starts returning a new field you want to keep, add it to `schema.py`**. Otherwise it gets silently dropped. Changing the schema needs a new feature group version.
-4. **History + impute** (`impute.py`): the last 48h of raw rows are read back from Hopsworks and concatenated with the new row. Then the frame is made strictly hourly (`asfreq("h")`), `<core>_imputed` flags are set, precip gaps become 0, wind_dir is forward/back filled (it's circular, so no interpolation), other numerics get time interpolation (≤6h), and anything left gets the column median. The output is indexed by timestamp.
-5. **Engineer** (`engineer.py`): calendar features, sin/cos encodings (hour, wind direction), `is_raining`, and 3h/24h rolling means plus 1h/3h diffs for the core metrics. Rolling features are the reason history is loaded in step 4.
-6. **Save** (`feature_store.py`): the new *raw* (un-imputed) row goes to `raw_observations`. Only the *latest* engineered row goes to `weather_features`.
+1. **Fetch** (`fetch_data.py`): three sources go into one flat dict with prefixed keys: OpenWeather (`ow_*`, weather and air pollution), AQICN (`aqicn_*`) and Open-Meteo (`uv_index`). The timestamp is truncated to the UTC hour. A failed source simply leaves its keys out (`_get_json` returns `None`); it never raises.
+2. **Fuse** (`fuse.py`): `CORE_PRIORITY` fills the 7 core metrics (`temp, humidity, wind_speed, wind_dir, precip, uv_index, aqi`) from the first source that has a value. AQI falls back to a US-EPA conversion of `ow_pm2_5`. All raw source columns are kept as extra features on purpose, because the sources disagree on PM2.5 and AQI.
+3. **Reindex to schema** (`schema.py` + `feature_store.to_raw_frame`): Hopsworks needs identical columns on every insert, so frames are always reindexed to `RAW_COLUMNS` and cast to float. **If a source starts returning a new field you want to keep, add it to `schema.py`**; otherwise it is silently dropped. Changing the schema needs a new feature group version.
+4. **History + impute** (`impute.py`): the last 72h of raw rows are read back from Hopsworks with a time filter (`HISTORY_HOURS`) and concatenated with the new row. The frame is made strictly hourly (`asfreq("h")`) and `<core>_imputed` flags are set. Then:
+   - precip gaps become 0;
+   - wind_dir is forward/back filled (it is circular, so no interpolation);
+   - other numeric columns get time interpolation (at most 6h);
+   - anything left gets the column median.
 
-### Hopsworks conventions
+   The output is indexed by timestamp.
+5. **Engineer** (`engineer.py`): calendar features, sin/cos encodings (hour, wind direction), `is_raining`, and 3h/24h rolling means plus 1h/3h differences for the core metrics. Rolling features are the reason step 4 loads history.
+6. **Save** (`feature_store.py`): the new *raw* (un-imputed) row goes to `raw_observations`. `rows_to_save` sends `weather_features` the newest hour plus every hour of the last 48 that is missing there (`PERSIST_HOURS`).
+   - An hour with no raw data becomes a **placeholder**: all 7 `<core>_imputed` flags are True.
+   - `fill_gaps.py` replaces a placeholder only after it recovers Open-Meteo data for that hour.
 
-- Feature groups `raw_observations` and `weather_features`, both `VERSION = 2`, primary key `["city", "ts_key"]` (`ts_key` = hours since epoch), event time `timestamp`, offline only.
-- Use `time_travel_format="HUDI"`. Direct DELTA writes from a local machine fail ("RPC listener disconnected"); HUDI writes go through a Hopsworks cloud job, so inserts are slow.
+**Gap recovery** (`fill_gaps.py`): `plan_gap_fill` is a pure function, tested offline. It plans raw rows only for hours `raw_observations` lacks, using Open-Meteo/CAMS data from `history.fetch_range`. Feature rows are built with the same impute and engineer code over 48h of context, only for missing hours and placeholders. `check_no_overlap` runs while planning and again just before the insert. `--apply` also checks that the live rows are unchanged after the insert.
+
+**Backfill** (`history.py`, `backfill.py`): Open-Meteo archive and forecast weather plus CAMS air quality, passed through the same impute and engineer code. History has no `aqicn_*` columns and no `ow_temp`. In `raw_observations`, a row with `aqicn_aqi` or `ow_temp` filled is therefore a live observation. Use the raw table for this test, because imputation fills those columns in `weather_features`.
+
+## Training, registry and forecast
+
+- `training/data.py`:
+  - adds `<metric>_lag_24h` by time shift, not by row count;
+  - `feature_columns()` excludes month, day of week, and the `ow_*` and `aqicn_*` columns;
+  - `time_split` is 80/20 with a 24h gap.
+- Models predict the **24h change**: forecast = current value + predicted change. `rain_prob` uses a classifier. `wind_dir` is predicted as sin and cos, then turned back into degrees.
+- `select_best.py`: the best of Ridge and RF per metric is registered as `agentweather_<metric>`, but only if it beats the current champion when both are re-scored on the same validation data. The champion is always the newest version. `registry.py` has a Hopsworks backend and a local one.
+- `forecast/forecast.py`, `run_forecast.py`: champion predictions, with a `naive_fallback` ("same as now") when a champion is missing, broken or not better than naive, or when an input is NaN. Rows go to `forecast_ledger`.
+
+## Agents
+
+All three agents are standalone scripts. LangGraph comes on Day 18.
+
+- `llm.py`: Groq chat API through `requests`. It retries timeouts, 429 and 5xx errors and never raises: callers get `ok=False` and must use their fallback.
+- `logs.py`: one `AgentLogger` per run. Its `flush()` uploads each log table once per run and appends a local copy to `logs/*.jsonl`.
+- `alert_agent.py` + `alert_rules.py`: fixed rules decide the hazards. The LLM only writes the wording. Text is rejected if it contains numbers that are not in the facts, and a template is used instead.
+- `report_agent.py`: writes a news-style report, with the same validation and template fallback.
+- `drift_agent.py`:
+  - PSI data drift against same-season training data;
+  - model drift as the ratio of recent RMSE to validation RMSE, using ledger forecasts that have actual values;
+  - writes `retrain=true/false` to `GITHUB_OUTPUT` and `drift_report.md`.
+
+## Hopsworks conventions
+
+- `raw_observations` and `weather_features`:
+  - `VERSION = 2`;
+  - primary key `["city", "ts_key"]`, where `ts_key` is hours since the epoch;
+  - event time `timestamp`;
+  - offline only.
+- `forecast_ledger` v1 has primary key `["city", "origin_key", "metric"]`.
+- Agent feature groups (v1, created on first insert through `agents/storage.py`): `alerts`, `weather_reports`, `drift_log`, `agent_call_log`, `agent_failure_log`, `agent_decision_log`.
+- Use `time_travel_format="HUDI"`. Direct DELTA writes from a local machine fail ("RPC listener disconnected"). HUDI writes go through a Hopsworks cloud job, so inserts are slow.
+- **Inserts upsert on the primary key**: an insert overwrites any existing row with the same key.
+- Reading a whole table is slow (minutes for about 17.5k rows). Use `feature_store.read_window(name, start, end, columns)` or `existing_hours(...)`.
+  - They filter on the Hopsworks side, read through `get_feature_group` (never creates a group), and retry 3 times.
+  - The first query of a session can take about 30 s and may fail with "Deadline Exceeded" (cold start). Later queries take 2–3 s.
+  - `targets.load_features(hours=N)` reads only the last N hours. The default `None` still reads everything, for training.
+- `write_raw` and `write_features` take `wait=True` to block until the Hopsworks insert job finishes.
 - `hopsworks_client.get_project()` caches one login per process. Get the feature store through it rather than calling `hopsworks.login` again.
-- Raw history stays un-imputed and gets re-imputed on every run, so imputation changes apply going forward without rewriting stored raw data.
+- Raw history stays un-imputed and is re-imputed on every run, so changes to imputation apply going forward without rewriting stored raw data.
