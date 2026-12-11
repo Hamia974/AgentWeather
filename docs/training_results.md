@@ -29,7 +29,7 @@ RMSE and MAE use each metric's own unit (wind direction in degrees, rain_prob as
 | wind_speed | random_forest | 0.765 | 0.590 | 0.021 | +17.7% |
 | wind_dir | naive | 76.091 | 58.948 | -0.242 | +0.0% |
 | wind_dir | ridge (best) | 70.427 | 53.772 | 0.208 | +7.4% |
-| wind_dir | random_forest | 71.068 | 54.052 | 0.209 | +6.6% |
+| wind_dir | random_forest | 71.050 | 54.031 | 0.209 | +6.6% |
 
 ## Rain probability AUC (0.5 = guessing, 1.0 = perfect)
 

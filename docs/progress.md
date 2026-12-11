@@ -1,1 +1,39 @@
-mk
+Day 2: Wrote fetch_data.py that collects current weather, air pollution and UV for Lahore from three APIs. If one API fails it returns missing values instead of crashing. I added Open-Meteo for UV because OpenWeather's UV is paid, and it will also help with historical backfill later.
+
+Day 3: Built fusion (source priority, AQICN first for AQI with PM2.5 fallback), imputation (hourly grid, interpolation up to 6 hours, median fallback, _imputed flags) and feature engineering (hour/day/month, sin/cos encodings, rolling means, rate of change). Found that OpenWeather and AQICN disagree on PM2.5/AQI, so raw columns are kept as separate features.
+
+Issue: pip install hopsworks failed on Python 3.13 ("No matching distribution found"). Fix: created a Python 3.12 virtual environment. This goes in the report's "issues and fixes" section.
+
+Day 4 done: Hourly feature pipeline runs end to end and saves to Hopsworks (raw_observations v2, weather_features v2).
+Issues and fixes (for the report):
+
+pip install hopsworks failed on Python 3.13, so I used a Python 3.12 virtual environment.
+"Could not find any project" happened because the API key was created without a project, so I created the project on the website.
+"delta library is not installed" was fixed by installing deltalake.
+Direct DELTA writes from my laptop failed with "RPC listener disconnected", so I switched to HUDI format, which writes through a cloud job.
+
+Day 5: Built the historical backfill. Open-Meteo supplies 180 days of hourly weather and air quality for Lahore. It runs through the same impute and feature code as the live pipeline, and a data quality report is saved. Targets are made by shifting time by 24 hours (not row counts), so gaps can't misalign them. The newest 24 hours are kept for forecasting only. A test proves this.
+Report notes: History uses modelled CAMS AQI, while live uses AQICN station AQI, so a bias check is planned once enough live data exists. Models will use only core metrics and engineered features, because history can't supply aqicn_* and ow_* columns.
+
+Day 6: Wrote the EDA script. For each metric it draws a time series, distribution, hour-of-day and monthly patterns, and autocorrelation, and it computes outliers, a stationarity test and the naive 24-hour baseline score. Special handling: rain is zero-inflated (rainy-hour charts), wind direction is circular (wind rose, sin/cos). Charts are in docs/eda/ and will be reused on the dashboard.
+
+Day 7: Built the training pipeline: time-based 80/20 split with a 24h gap, naive baseline (value 24h before the target), Ridge and Random Forest for all metrics, scored with RMSE, MAE and R². Wind direction is predicted as sin/cos and scored with circular error. Rain probability uses a classifier (also scored by AUC). month and day_of_week are excluded from features because only about 6 months of data exist. Results in docs/training_results.md.
+Day 7b: First results showed ML models losing to the naive baseline because training (Jun to Oct) and validation (Nov) were different seasons, and tree models can't extrapolate. Fixes: backfilled 730 days so training includes a full winter, and models now predict the change from the current value. Rain validation was almost rain-free, so rain metrics were unreliable then.
+
+Day 8: Added SARIMA(1,0,1)(0,1,1,24) per metric. Parameters are fitted once on the last 60 training days and then rolled forward with real observations, never re-fitted. Compared with naive, Ridge and Random Forest on the same origins via shared prediction files. SARIMAX gives no rain probability.
+
+Day 9: Added a multi-output PyTorch LSTM (2 layers, 64 units, 48-hour input). It predicts the 24h change for 8 quantities plus rain probability. Inputs are scaled with training-period statistics only. Early stopping uses the last 15% of the training period, not the validation period. Compared against naive, Ridge, Random Forest and SARIMAX on the same forecast origins.
+
+Day 10: Added the Model Registry step. For each of the 8 outputs the best of Ridge and Random Forest is stored as agentweather_<metric> in Hopsworks. A new model replaces the champion only if it scores better on the same validation data, because the champion is re-scored on today's validation set each time. SARIMAX and LSTM stay in the model comparison but are not registered, since they can't run cheaply in the hourly job and they won 1 and 0 metrics. Decisions are logged in docs/registry_decisions.md. Tested with unit tests and a full local-registry run.
+For the report: Hopsworks library calls for the registry were not covered by local tests; the decision logic was.
+
+Day 11: Added the hourly forecast job. It loads the newest features and the 8 champion models from the Model Registry, predicts every metric 24 hours ahead, and writes one row per metric to the Forecast Ledger (a Hopsworks feature group with origin time, target time, metric, value, model type and version). Fallbacks: a missing, failed or not-better-than-naive champion, or a row with missing inputs, uses "same as now" and is labelled naive_fallback. It warns when data is more than 3 hours old. The next-24-hours curve is built from ledger rows whose target time is in the future. --bootstrap fills the last 24 origins once (retro-computed, flagged by run ID).
+
+Day 12: Added explainability with SHAP (global importance and beeswarm charts, from 400 validation hours) and LIME (reasons for the newest forecast). Linear champions use exact LinearExplainer; forest champions use TreeExplainer. Models predict the 24h change, so explanations describe the change. Wind direction is explained via sin/cos parts. Related features share credit (for example aqi, aqi_roll_3h, aqi_roll_24h), so I group them when interpreting. Outputs are in docs/explain/. Tested that both methods find the real driver in synthetic models.
+
+Day 13: Built the logging foundation (agent call log with prompt, response, latency and status; failure log; decision log, all uploaded once per run and backed up locally) and the Alert Agent. Fixed rules in one file decide hazards (AQI, heat, cold, UV, wind, heavy rain, rain likely, fog, humid heat) on the worst hour of the next 24 hours. The LLM (Groq, openai/gpt-oss-20b) only writes the wording for three audiences. Fallbacks: retries on timeouts, 429 and 5xx, no retry on a wrong key, and deterministic templates when the call fails, the JSON is invalid, or the text contains a number that isn't in the facts. A "new alert" flag marks hazards that are new or more severe than the previous run.
+Issue and fix: Groq deprecated the Llama models I planned to use (August 2026), so the model is configurable in .env and defaults to openai/gpt-oss-20b.
+For the report: measure from the logs: LLM success rate, failures by status, latency, and how often LLM text is rejected for invented numbers.
+
+Day 14: Added the Weather Report Agent (news-style report from the forecast and alerts; LLM text is rejected for broken JSON, wrong length, invented numbers or a missing alert; template fallback; runs daily after 06:00 Pakistan time and after a new alert) and the Drift Agent. Data drift uses PSI on 8 features, comparing the last 7 days with training data from the same season. Model drift divides recent forecast RMSE (forecasts matched with actual observations from the Forecast Ledger) by the champion's validation RMSE. Thresholds: PSI 0.10 and 0.25, ratio 1.25 and 1.5. Retraining is requested when any model drifts or 3 or more data features drift together, at most once per 24 hours. Every check goes to the drift log; the team alert is written to drift_report.md.
+For the report: live AQI (AQICN station) differs from training AQI (modelled CAMS), so AQI data drift is expected to appear; model drift needs about a day of hourly forecasts before it can be judged.
