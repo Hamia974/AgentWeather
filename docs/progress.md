@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-11. Current position: **Day 16 completed. Next: Day 17.**
+Last updated: 2026-12-13. Current position: **Day 17 completed and verified live. Next: Day 18.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -34,7 +34,7 @@ Commit dates come from `git log`. Days 2–14 are development days, not calendar
 | 14 | Weather Report and Drift Agents | Completed, with known reliability issues (fixed on Day 17) | 2026-12-06 |
 | 15 | Data recovery and pipeline reliability | Completed | 2026-12-11 |
 | 16 | Forecast and agent correctness | Completed | 2026-12-11 |
-| 17 | Drift monitoring reliability | Planned | |
+| 17 | Drift monitoring reliability | Completed | 2026-12-13 |
 | 18 | LangGraph implementation | Planned | |
 | 19 | Complete agent integration | Planned | |
 | 20 | Training pipeline hardening | Planned | |
@@ -133,7 +133,7 @@ Objectives:
 Deliverables: updated `src/forecast/forecast.py`, `src/agents/alert_agent.py` and `src/agents/report_agent.py`; new or updated tests; forecast correctness documentation.
 
 #### Day 17: Drift monitoring reliability
-Status: **Planned.**
+Status: **Completed** (2026-12-13), including a verified live `drift_log` upload.
 Objectives:
 1. Calculate drift using actual hourly time windows.
 2. Count live observations separately from historical backfill.
@@ -421,6 +421,8 @@ For the report: live AQI (AQICN station) differs from training AQI (modelled CAM
 
 > **Correction (2026-12-11):** The `drift_log` feature group does not exist in Hopsworks, although the drift agent ran in non-dry mode (it wrote `drift_report.md`). The upload failed and the code only printed a warning, so the 24-hour retrain cooldown never takes effect. The "last 7 days" are the last 168 *rows*, not hours, so the 2026-12-06 check compared 167 backfill rows and 1 live row. To be fixed on Day 17.
 
+> **Correction (2026-12-12):** Fixed on Day 17: clock-time windows, live-only hours, the drift log saved with `wait=True` and a recorded error, and a cooldown that falls back to the decision log. See `docs/drift_monitoring.md`.
+
 ### Day 15: Data recovery and pipeline reliability (2026-12-11)
 
 Status: **Completed.** The live recovery was approved, inserted and verified. Details: `docs/data_recovery_verification.md`.
@@ -586,6 +588,110 @@ Issues encountered and fixes applied (for the report):
 Remaining tasks:
 - The agents still read the whole `weather_features` table through `load_features_any`, which takes about 1–2 minutes. `targets.load_features(hours=N)` exists since Day 15. Use it when the hourly workflow is built (Day 22); it needs about 72 h for the lag features.
 - The Report Agent's `main` runs the Alert Agent's logic but does not save the alerts. That is existing behaviour; LangGraph will connect them on Days 18–19.
+
+### Day 17: Drift monitoring reliability (2026-12-12)
+
+Status: **Completed.** Code, offline tests and dry runs were done on 2026-12-12. The live `drift_log` upload was verified on 2026-12-13 (approved live run; see "Live verification" below).
+
+Before starting: the Day 16 changes were committed as `e676d30` ("Day 16: future-only forecast curve with freshness and coverage checks") and pushed. Local `main` and `origin/main` were at the same commit.
+
+Objectives:
+- Measure drift over real time windows.
+- Count only genuine live-source hours.
+- Exclude bootstrap, naive-fallback and retro-computed forecasts.
+- Compare forecasts only with observed actuals.
+- Fix the `drift_log` upload.
+- Add retraining safeguards.
+- Test the drift decisions.
+
+Implementation details (full explanation: `docs/drift_monitoring.md`):
+- **Time windows.** `time_window(df, now, hours)` keeps (now − 168 h, now] by clock time. It replaces `features.tail(168)`.
+- **Live hours.**
+  - `live_source_hours(raw)`: an hour is live when `raw_observations` has `aqicn_aqi` or `ow_temp`.
+  - `read_live_hours(now)` reads only those two columns for the window.
+  - `live_rows` keeps the in-window live rows. `observed_values` also drops hours where that metric was imputed; the flags are parsed safely from bool or text.
+  - A feature needs ≥ 72 such hours. If the live hours are unknown (offline or a read error), nothing is judged.
+- **Eligible forecasts.**
+  - `eligible_forecasts` drops `naive_fallback`, `bootstrap-*` run IDs and retro-computed rows (`created_at − origin_time` > 3 h), and keeps targets in the window. It returns counts per reason.
+  - `resolved_forecasts` scores only targets that are live hours with that metric observed (`rain_prob` uses `precip_imputed`).
+  - Model drift needs ≥ 24 resolved forecasts from ≥ 12 origin hours.
+- **Retraining safeguards** (`decide_actions`):
+  - AQI data drift is alert-only and does not count towards the 3-feature rule.
+  - No retrain is requested when earlier requests cannot be read (`history_known=False`).
+  - Only rows that trigger retraining get `retrain_requested`.
+  - The outcome also reports `wants_retrain`.
+  - The agent only sets the `retrain` flag. No training job and no registry change.
+- **Cooldown source.**
+  - `read_last_retrain_request` reads `drift_log` and the drift agent's rows in `agent_decision_log` (which is stored reliably), via the new `storage.read_fg_if_exists`.
+  - A missing table counts as "no history". A read error counts as "unknown".
+- **`drift_log` persistence.**
+  - `to_log_frame` builds explicit types. The column is renamed `feature` → `feature_name` (the table never existed, so no schema version changes), and a new `n_samples` column is added.
+  - `save_drift_log` writes the local backup `logs/drift_log.jsonl`, then calls `write_fg(..., wait=True)`.
+  - On failure it prints `[ERROR]` and records a `drift_log_upload_failed` decision with the error text.
+  - `storage.write_fg` gained an optional `wait` argument. Its default is unchanged for the other agents.
+- **Diagnosis of the old failure** (read-only):
+  - `drift_log` does not exist in Hopsworks.
+  - The `agent_decision_log` row from the same non-dry run (`202612061212`) did arrive, so the connection and credentials worked.
+  - hsfs 5.2.3 infers the drift frame's schema locally without error.
+  - So the insert failed on the Hopsworks side, and the old code discarded the message. The exact cause cannot be recovered. Future failures are now recorded.
+
+Files created:
+- `docs/drift_monitoring.md`
+
+Files modified:
+- `src/agents/drift_agent.py`, `src/agents/drift_test.py`, `src/agents/storage.py`
+- `CLAUDE.md`, `docs/progress.md`
+
+Commands executed:
+- `git commit` / `git push origin main` (Day 16), then `git fetch` and a HEAD comparison.
+- Read-only Hopsworks checks: which agent feature groups exist, and the `agent_decision_log` contents.
+- `python -m src.agents.drift_test` and the full offline suite (11 modules).
+- `python -m src.agents.drift_agent --offline --dry-run --local`
+- `python -m src.agents.drift_agent --dry-run` (reads Hopsworks, writes nothing)
+
+Test results (actual output):
+- **`drift_test`:** 12 check groups pass:
+  - PSI and seasonal baseline;
+  - clock-time windows, including a regression test where `tail(168)` reaches back across a 130 h hole;
+  - live-source hours;
+  - data drift on live, observed hours, including imputed flags given as text and the 2026-12-06 regression case (167 backfill hours + 1 live hour → `insufficient_data`);
+  - eligible forecasts, with exact counts per exclusion reason;
+  - resolved forecasts, where a recovered hour and an imputed actual are dropped;
+  - model drift, with too few origin hours → not judged;
+  - retrain rules and safeguards: AQI alert-only, unknown history → no request, cooldown;
+  - last-request lookup from either table;
+  - outputs and log frame types;
+  - drift log persistence: failure recorded, success recorded, backup written both times.
+- **Full offline suite:** all 11 modules pass.
+- **Offline dry run:** every check `insufficient_data`; "no drift"; no retrain.
+- **Online dry run** (2026-12-12):
+  - "Last 168 h: 143 feature rows, 1 of them genuine live hours." The other 142 are recovered Open-Meteo/CAMS hours.
+  - Ledger: `{'in_window': 8, 'naive_fallback': 8, 'bootstrap': 0, 'retro_computed': 0, 'eligible': 0, 'resolved': 0}`.
+  - All 16 checks `insufficient_data`; decision "no drift"; no retrain requested.
+  - On 2026-12-06 the old code requested retraining for 5 features from 167 backfill rows and 1 live row.
+
+Issues encountered and fixes applied (for the report):
+- **The full `weather_features` read timed out** ("Deadline Exceeded", Hopsworks query-service cold start) during the online dry run. The agent fell back to `data/features_cache.csv` for the training baseline. The live-hours and ledger reads came from Hopsworks, so the result is still correct. Day 22 should read the training baseline once, from a cached snapshot, or retry.
+- **The `drift_log` error text was lost** because the old code only printed it. Fixed: every failure is now recorded in the decision log and backed up locally.
+
+Live verification (2026-12-13, approved run of `python -m src.agents.drift_agent`):
+- "Loaded 17706 rows from Hopsworks". The full read worked this time.
+- "Last 168 h: 143 feature rows, 1 of them genuine live hours."
+- All 16 checks `insufficient_data`. "Decision: no drift. Extra training run requested: False".
+- "Feature Group created successfully". The `drift_log` insert job was `drift_log_1_offline_fg_materialization`, final status **SUCCEEDED**.
+- "[OK] Saved 16 drift checks to the drift_log feature group."
+- Read back from Hopsworks:
+  - `drift_log` exists with 16 rows for run `202612121855`;
+  - types: string, timestamp, double (`score`, `threshold`), bigint (`n_samples`);
+  - 8 data and 8 model rows, all `insufficient_data` / `none`.
+- `agent_decision_log` went from 4 to 6 rows. The 2 new rows for the run are `drift_check_finished` (`retrain: false`, `wants_retrain: false`, `live_hours: 1`, `eligible: 0`) and `drift_log_saved` (`rows: 16`).
+- Local backup `logs/drift_log.jsonl` was written.
+- No `drift_report.md` was written (no drift), and no `GITHUB_OUTPUT` was set (not running in CI).
+- **The `drift_log` failure is resolved.** The old error text was never recorded, so the original cause stays unconfirmed. With the `feature` → `feature_name` rename and the insert waiting for the job, the upload works.
+
+Remaining tasks:
+- Drift can only be judged after at least 72 live hours exist, about 3 days of hourly pipeline runs. Model drift also needs ≥ 24 champion forecasts from ≥ 12 hourly origins. Both depend on the hourly workflow (Day 22).
+- The training baseline still needs the whole `weather_features` table, which is slow and can time out.
 
 ---
 

@@ -38,11 +38,11 @@ The full objectives and deliverables for every day are in **`docs/progress.md`, 
 | 11 | Forecasting system | Completed, known correctness issues (fixed on Day 16) |
 | 12 | Explainable AI | Completed |
 | 13 | Alert Agent | Completed |
-| 14 | Weather Report and Drift Agents | Completed, known reliability issues (fixed on Day 17) |
+| 14 | Weather Report and Drift Agents | Completed (reliability issues fixed on Day 17) |
 | 15 | Data recovery and pipeline reliability (`fill_gaps.py`, filtered reads, persist all missing hours) | Completed |
 | 16 | Forecast and agent correctness (`future_curve`, freshness, coverage) | Completed |
-| 17 | Drift monitoring reliability (time windows, live-only counts, `drift_log` fix) | **Next** |
-| 18 | LangGraph implementation (`src/agents/graph.py`, `state.py`) | Planned |
+| 17 | Drift monitoring reliability (time windows, live-only counts, `drift_log` fix) | Completed (live `drift_log` upload verified) |
+| 18 | LangGraph implementation (`src/agents/graph.py`, `state.py`) | **Next** |
 | 19 | Complete agent integration | Planned |
 | 20 | Training pipeline hardening (improve the existing `src/training/` scripts; no duplicates) | Planned |
 | 21 | Automated retraining (stays disabled until approved) | Planned |
@@ -166,10 +166,15 @@ All three agents are standalone scripts. LangGraph comes on Day 18.
 - `logs.py`: one `AgentLogger` per run. Its `flush()` uploads each log table once per run and appends a local copy to `logs/*.jsonl`.
 - `alert_agent.py` + `alert_rules.py`: `curve_usable(status, logger, agent)` logs the curve decision; when it returns False, the agent publishes nothing. Fixed rules decide the hazards. The LLM only writes the wording. Text is rejected if it contains numbers that are not in the facts, and a template is used instead.
 - `report_agent.py`: writes a news-style report, with the same validation and template fallback.
-- `drift_agent.py`:
+- `drift_agent.py` (reliability rules from Day 17; details in `docs/drift_monitoring.md`):
   - PSI data drift against same-season training data;
   - model drift as the ratio of recent RMSE to validation RMSE, using ledger forecasts that have actual values;
-  - writes `retrain=true/false` to `GITHUB_OUTPUT` and `drift_report.md`.
+  - windows are clock time, (now − 168 h, now], never `tail(168)`;
+  - only **genuine live hours** count: `raw_observations` has `aqicn_aqi` or `ow_temp`, and the metric is not imputed. A feature needs ≥ 72 such hours;
+  - model drift skips `naive_fallback`, `bootstrap-*` runs and retro-computed rows (`created_at − origin_time` > 3 h). A metric needs ≥ 24 resolved forecasts from ≥ 12 origin hours;
+  - AQI data drift is alert-only (AQICN vs CAMS). There is no retrain request when earlier requests cannot be read (the cooldown is unknown);
+  - `save_drift_log` keeps `logs/drift_log.jsonl`, uploads with `wait=True`, and logs `drift_log_upload_failed` with the error. The column is `feature_name`;
+  - writes `retrain=true/false` to `GITHUB_OUTPUT` and `drift_report.md`. It never trains or registers models.
 
 ## Hopsworks conventions
 
