@@ -102,4 +102,12 @@ assert r.report_needed(at("2026-12-06 08:00"), at("2026-12-06 02:30"), []) == (F
 assert r.report_needed(at("2026-12-06 08:00"), at("2026-12-05 08:00"), []) == (True, "daily")              # last one was yesterday
 assert r.report_needed(at("2026-12-06 20:00"), at("2026-12-06 02:30"), [])[0] is False                      # one per day
 
+# 6. Day 16: the "Now" line says WHEN the data is from; partial coverage is stated as a fact
+now_facts = "\n".join(r.build_facts(summary, [], {"temp": 9.0, "humidity": 70.0, "aqi": 160.0, "wind_speed": 1.5,
+                                                    "observed_at": ORIGIN}, ORIGIN, coverage=20))
+assert "Now (latest data, Sun 11:00 Pakistan time): 9.0 °C" in now_facts, now_facts
+assert "The forecast covers 20 of the next 24 hours" in now_facts
+full = "\n".join(r.build_facts(summary, [], None, ORIGIN, coverage=24))
+assert "Now" not in full and "covers" not in full          # no current data -> no Now line; full coverage -> no note
+
 print("All report agent checks passed.")

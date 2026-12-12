@@ -40,8 +40,8 @@ The full objectives and deliverables for every day are in **`docs/progress.md`, 
 | 13 | Alert Agent | Completed |
 | 14 | Weather Report and Drift Agents | Completed, known reliability issues (fixed on Day 17) |
 | 15 | Data recovery and pipeline reliability (`fill_gaps.py`, filtered reads, persist all missing hours) | Completed |
-| 16 | Forecast and agent correctness (`future_curve`, freshness, coverage) | **Next** |
-| 17 | Drift monitoring reliability (time windows, live-only counts, `drift_log` fix) | Planned |
+| 16 | Forecast and agent correctness (`future_curve`, freshness, coverage) | Completed |
+| 17 | Drift monitoring reliability (time windows, live-only counts, `drift_log` fix) | **Next** |
 | 18 | LangGraph implementation (`src/agents/graph.py`, `state.py`) | Planned |
 | 19 | Complete agent integration | Planned |
 | 20 | Training pipeline hardening (improve the existing `src/training/` scripts; no duplicates) | Planned |
@@ -152,6 +152,11 @@ There is no linter or CI yet (Day 23).
 - Models predict the **24h change**: forecast = current value + predicted change. `rain_prob` uses a classifier. `wind_dir` is predicted as sin and cos, then turned back into degrees.
 - `select_best.py`: the best of Ridge and RF per metric is registered as `agentweather_<metric>`, but only if it beats the current champion when both are re-scored on the same validation data. The champion is always the newest version. `registry.py` has a Hopsworks backend and a local one.
 - `forecast/forecast.py`, `run_forecast.py`: champion predictions, with a `naive_fallback` ("same as now") when a champion is missing, broken or not better than naive, or when an input is NaN. Rows go to `forecast_ledger`.
+- **The "next 24 hours" curve (Day 16):** always build it with `forecast.future_curve(features, champions, now)`, never with `make_forecast(n_origins=24)`.
+  - Origins are chosen by time, (now − 24h, now], and only targets after now are kept.
+  - It returns `(curve, status)`. Status `stale_data` means the newest row is more than 3 h old; `low_coverage` means fewer than 18 future hours.
+  - `forecast.current_conditions` returns the newest non-imputed observation within 3 h, or `None`.
+  - Details: `docs/forecast_correctness.md`.
 
 ## Agents
 
@@ -159,7 +164,7 @@ All three agents are standalone scripts. LangGraph comes on Day 18.
 
 - `llm.py`: Groq chat API through `requests`. It retries timeouts, 429 and 5xx errors and never raises: callers get `ok=False` and must use their fallback.
 - `logs.py`: one `AgentLogger` per run. Its `flush()` uploads each log table once per run and appends a local copy to `logs/*.jsonl`.
-- `alert_agent.py` + `alert_rules.py`: fixed rules decide the hazards. The LLM only writes the wording. Text is rejected if it contains numbers that are not in the facts, and a template is used instead.
+- `alert_agent.py` + `alert_rules.py`: `curve_usable(status, logger, agent)` logs the curve decision; when it returns False, the agent publishes nothing. Fixed rules decide the hazards. The LLM only writes the wording. Text is rejected if it contains numbers that are not in the facts, and a template is used instead.
 - `report_agent.py`: writes a news-style report, with the same validation and template fallback.
 - `drift_agent.py`:
   - PSI data drift against same-season training data;

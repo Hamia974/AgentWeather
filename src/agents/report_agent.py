@@ -54,11 +54,14 @@ def summarize_curve(curve):
     return summary
 
 
-def build_facts(summary, alerts, current, origin):
+def build_facts(summary, alerts, current, origin, coverage=None):
     s, lines = summary, [f"Issued: {local_time(origin)} Pakistan time."]
     if current and all(pd.notna(current.get(k)) for k in ("temp", "humidity", "aqi", "wind_speed")):
-        lines.append(f"Now: {current['temp']:.1f} °C, humidity {current['humidity']:.0f}%, "
+        when = f" (latest data, {local_time(current['observed_at'])} Pakistan time)" if current.get("observed_at") is not None else ""
+        lines.append(f"Now{when}: {current['temp']:.1f} °C, humidity {current['humidity']:.0f}%, "
                      f"AQI {current['aqi']:.0f}, wind {current['wind_speed']:.1f} m/s.")
+    if coverage is not None and coverage < 24:
+        lines.append(f"The forecast covers {coverage} of the next 24 hours (some hours are missing).")
     if "temp" in s:
         lines.append(f"Temperature: {s['temp']['min']:.1f} °C to {s['temp']['max']:.1f} °C "
                      f"(warmest around {s['temp']['max_time']}, coolest around {s['temp']['min_time']}).")
@@ -149,10 +152,10 @@ def template_report(summary, alerts):
 
 
 # ---------- the agent ----------
-def run_report_agent(curve, alerts, current, logger, use_llm=True, trigger="daily"):
+def run_report_agent(curve, alerts, current, logger, use_llm=True, trigger="daily", coverage=None):
     origin = curve["origin_time"].max()
     summary = summarize_curve(curve)
-    facts = build_facts(summary, alerts, current, origin)
+    facts = build_facts(summary, alerts, current, origin, coverage)
     headline = body = None
     source = "template"
 
@@ -217,7 +220,8 @@ def save_report(report):
 
 def main(local=False, offline=False, dry_run=False, no_llm=False, trigger="manual"):
     from src.agents.alert_agent import read_previous_levels, run_alert_agent
-    from src.forecast.forecast import load_champions, make_forecast
+    from src.agents.alert_agent import curve_usable
+    from src.forecast.forecast import current_conditions, future_curve, load_champions
     from src.training.data import load_features_any, prepare_features
     from src.training.registry import get_registry
 
@@ -225,9 +229,13 @@ def main(local=False, offline=False, dry_run=False, no_llm=False, trigger="manua
     run_id = now.strftime("%Y%m%d%H%M")
     features = prepare_features(load_features_any(offline))
     newest = features.index.max()
-    curve = make_forecast(features, load_champions(get_registry(local)), n_origins=24, run_id=run_id)
-
     logger = AgentLogger(run_id)
+
+    curve, status = future_curve(features, load_champions(get_registry(local)), now=now, run_id=run_id)
+    if not curve_usable(status, logger, "report_agent"):  # stale data or too few future hours
+        logger.flush(upload=not dry_run)
+        return
+
     previous = None if dry_run else read_previous_levels(newest)
     alerts = run_alert_agent(curve, logger, use_llm=not no_llm, previous_levels=previous)
 
@@ -238,8 +246,9 @@ def main(local=False, offline=False, dry_run=False, no_llm=False, trigger="manua
             logger.log_decision("report_agent", "no_report_needed", {})
             logger.flush(upload=not dry_run)
             return
-    current = features.iloc[-1][["temp", "humidity", "aqi", "wind_speed", "uv_index"]].to_dict()
-    report = run_report_agent(curve, alerts["alerts"], current, logger, use_llm=not no_llm, trigger=trigger)
+    current = current_conditions(features, now)  # None if no recent non-imputed observation
+    report = run_report_agent(curve, alerts["alerts"], current, logger, use_llm=not no_llm,
+                              trigger=trigger, coverage=status["future_hours"])
 
     print(f"\n[{report['text_source'].upper()} | trigger: {report['trigger']}]\n\n{report['headline']}\n\n{report['body']}\n")
     if not dry_run:

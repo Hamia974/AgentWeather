@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-11. Current position: **Day 15 completed. Next: Day 16.**
+Last updated: 2026-12-11. Current position: **Day 16 completed. Next: Day 17.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -33,7 +33,7 @@ Commit dates come from `git log`. Days 2–14 are development days, not calendar
 | 13 | Alert Agent | Completed | 2026-12-06 |
 | 14 | Weather Report and Drift Agents | Completed, with known reliability issues (fixed on Day 17) | 2026-12-06 |
 | 15 | Data recovery and pipeline reliability | Completed | 2026-12-11 |
-| 16 | Forecast and agent correctness | Planned | |
+| 16 | Forecast and agent correctness | Completed | 2026-12-11 |
 | 17 | Drift monitoring reliability | Planned | |
 | 18 | LangGraph implementation | Planned | |
 | 19 | Complete agent integration | Planned | |
@@ -120,7 +120,7 @@ Safety: dry run is the default. Never overwrite existing observations. Never rep
 Done when: the gap-recovery logic, hourly persistence and verification tests all work correctly.
 
 #### Day 16: Forecast and agent correctness
-Status: **Planned.**
+Status: **Completed** (2026-12-11).
 Objectives:
 1. Implement a shared `future_curve` helper.
 2. Ensure forecasts contain only future target timestamps.
@@ -402,7 +402,7 @@ For the report: Hopsworks library calls for the registry were not covered by loc
 
 Day 11: Added the hourly forecast job. It loads the newest features and the 8 champion models from the Model Registry, predicts every metric 24 hours ahead, and writes one row per metric to the Forecast Ledger (a Hopsworks feature group with origin time, target time, metric, value, model type and version). Fallbacks: a missing, failed or not-better-than-naive champion, or a row with missing inputs, uses "same as now" and is labelled naive_fallback. It warns when data is more than 3 hours old. The next-24-hours curve is built from ledger rows whose target time is in the future. --bootstrap fills the last 24 origins once (retro-computed, flagged by run ID).
 
-> **Correction (2026-12-11):** No code builds the next-24-hours curve from future ledger rows. The Alert and Report agents call `make_forecast(..., n_origins=24)` on the last 24 feature *rows* and never keep only targets after now. With gaps in the data, the curve can contain past target hours. To be fixed on Day 16.
+> **Correction (2026-12-11):** No code builds the next-24-hours curve from future ledger rows. The Alert and Report agents call `make_forecast(..., n_origins=24)` on the last 24 feature *rows* and never keep only targets after now. With gaps in the data, the curve can contain past target hours. **Fixed on Day 16** with `forecast.future_curve`.
 
 ### Day 12 (commits: 2026-12-06)
 
@@ -521,6 +521,71 @@ Issues encountered and fixes applied (for the report):
 Remaining tasks:
 - None for Day 15.
 - Until the hourly workflow exists (Day 22), new gaps appear whenever the pipeline is not run. Run `fill_gaps --apply` before `run_pipeline` to repair them.
+
+### Day 16: Forecast and agent correctness (2026-12-11)
+
+Status: **Completed.**
+
+Objectives:
+- A shared `future_curve` helper.
+- Forecasts contain only future target hours.
+- Check data freshness, and skip alerts and reports when the data is stale.
+- Require enough forecast coverage.
+- Correct the report's current-weather line.
+- Update the tests.
+
+Implementation details (full explanation: `docs/forecast_correctness.md`):
+- **`forecast.py`: `future_curve(features, champions, now)`.**
+  - If the newest row is more than 3 h old (`MAX_AGE_HOURS`), it returns `stale_data` and an empty curve.
+  - Otherwise it picks origins **by time**, every hour in (now − 24h, now], and drops every row whose `target_time <= now`.
+  - It counts the distinct future hours. Fewer than 18 (`MIN_FUTURE_HOURS`) returns `low_coverage`.
+  - It returns `(curve, status)`.
+- **`forecast.py`: `current_conditions(features, now)`.** It returns the newest row within 3 h whose reported values were not imputed, plus `observed_at`, or `None` when there is no such row.
+- **`alert_agent.py`:**
+  - `main` uses `future_curve`.
+  - The new `curve_usable(status, logger, agent)` logs `forecast_curve_ok`, `skipped_stale_data` or `skipped_low_coverage` to the decision log. When the curve is not usable, the agent publishes nothing.
+- **`report_agent.py`:**
+  - `main` uses `future_curve` and `curve_usable`, and builds the current-weather line with `current_conditions`.
+  - `build_facts` now states when the data is from: "Now (latest data, <time> Pakistan time): ...". When coverage is below 24 hours, it adds a fact saying how many hours the forecast covers.
+- **No change to the `alerts` or `weather_reports` columns**, and no feature group versions changed.
+
+Files created:
+- `docs/forecast_correctness.md`
+
+Files modified:
+- `src/forecast/forecast.py`, `src/forecast/forecast_test.py`
+- `src/agents/alert_agent.py`, `src/agents/alert_test.py`
+- `src/agents/report_agent.py`, `src/agents/report_test.py`
+- `CLAUDE.md`, `docs/progress.md`
+
+Commands executed:
+- Tests: `python -m src.forecast.forecast_test`, `python -m src.agents.alert_test`, `python -m src.agents.report_test`, and the full offline suite.
+- `python -m src.agents.alert_agent --offline --dry-run --no-llm`: stale-data path.
+- `python -m src.agents.report_agent --dry-run --no-llm --trigger manual`: reads Hopsworks, writes nothing.
+- `python -m src.forecast.run_forecast --dry-run --offline`
+
+Test results (actual output):
+- `forecast_test` has 5 new checks:
+  - fresh data gives 24 future hours, now + 1h to now + 24h;
+  - **regression check for the old bug:** with a 20-hour gap, `make_forecast(n_origins=24)` produces past targets, while `future_curve` produces none and reports `low_coverage` (10 h);
+  - data 4 h old is `stale_data`; exactly 3 h is still fresh, with 21 future hours;
+  - a future-stamped row is not used as an origin;
+  - `current_conditions` skips an imputed newest row and returns `None` when the data is too old.
+- `alert_test` and `report_test`: `curve_usable` logs the three decisions; the facts carry the observation time and the coverage note.
+- **Full offline suite: all 11 test modules pass.**
+- **Offline dry run** (local cache ending 2026-12-06): "Newest data is 133.6 hours old (limit 3 h). Nothing published."
+- **Online dry run on the recovered Hopsworks data** (17,706 feature rows):
+  - "Forecast curve covers 23 of the next 24 hours (newest data 1.6 h old)." The newest row is 17:00 UTC, so one of the 24 target hours had already passed and is correctly excluded.
+  - A complete template report was produced for future hours only: an AQI 164 warning and a fog advisory.
+- **`run_forecast --dry-run`:** all 8 metrics now use their champion models (Ridge or Random Forest v1). The only previous live forecast, on 2026-12-06, used `naive_fallback` for all 8. This is a direct result of the Day 15 recovery, because the 24h lag inputs exist again.
+
+Issues encountered and fixes applied (for the report):
+- **Model Registry connection drop.** The first online dry run failed with `requests.exceptions.ConnectionError: RemoteDisconnected` while opening the Model Registry, after the features had loaded. It was a transient network error; the retry succeeded. Day 22 (hourly workflow) should retry Hopsworks connections.
+- **Test-file insertion.** A heredoc turned `\\n` into a real line break and caused a syntax error in `report_test.py`. Fixed directly in the file.
+
+Remaining tasks:
+- The agents still read the whole `weather_features` table through `load_features_any`, which takes about 1–2 minutes. `targets.load_features(hours=N)` exists since Day 15. Use it when the hourly workflow is built (Day 22); it needs about 72 h for the lag features.
+- The Report Agent's `main` runs the Alert Agent's logic but does not save the alerts. That is existing behaviour; LangGraph will connect them on Days 18–19.
 
 ---
 

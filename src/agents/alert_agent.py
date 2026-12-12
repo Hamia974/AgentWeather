@@ -122,6 +122,25 @@ def run_alert_agent(curve, logger, use_llm=True, previous_levels=None):
     return {"alerts": alerts, "new_alerts": new, "used_llm": bool(llm_texts)}
 
 
+def curve_usable(status, logger, agent):
+    """Log and print why an agent must not publish (stale data or too few future hours).
+    Returns True when the curve from forecast.future_curve can be used."""
+    details = {k: str(v) for k, v in status.items()}
+    if status["ok"]:
+        logger.log_decision(agent, "forecast_curve_ok", details)
+        print(f"[INFO] Forecast curve covers {status['future_hours']} of the next 24 hours "
+              f"(newest data {status['age_hours']:.1f} h old).")
+        return True
+    logger.log_decision(agent, f"skipped_{status['reason']}", details)
+    if status["reason"] == "stale_data":
+        print(f"[WARNING] Newest data is {status['age_hours']:.1f} hours old (limit {status['max_age_hours']} h). "
+              f"Nothing published. Is the hourly ingestion running? (run fill_gaps + run_pipeline)")
+    else:
+        print(f"[WARNING] Forecast covers only {status['future_hours']} of the next 24 hours "
+              f"(need {status['min_future_hours']}). Nothing published. Run fill_gaps to repair missing hours.")
+    return False
+
+
 def read_previous_levels(origin):
     """{rule_id: level} of the most recent earlier run, or None if it cannot be read."""
     try:
@@ -145,19 +164,20 @@ def save_alerts(alerts):
 
 
 def main(local=False, offline=False, dry_run=False, no_llm=False):
-    from src.forecast.forecast import load_champions, make_forecast
+    from src.forecast.forecast import future_curve, load_champions
     from src.training.data import load_features_any, prepare_features
     from src.training.registry import get_registry
 
     run_id = datetime.now(timezone.utc).strftime("%Y%m%d%H%M")
     features = prepare_features(load_features_any(offline))
     newest = features.index.max()
-    age = (datetime.now(timezone.utc) - newest) / pd.Timedelta(hours=1)
-    if age > 3:
-        print(f"[WARNING] Newest data is {age:.0f} hours old. Is the hourly ingestion running?")
-
-    curve = make_forecast(features, load_champions(get_registry(local)), n_origins=24, run_id=run_id)
     logger = AgentLogger(run_id)
+
+    curve, status = future_curve(features, load_champions(get_registry(local)), run_id=run_id)
+    if not curve_usable(status, logger, "alert_agent"):
+        logger.flush(upload=not dry_run)
+        return
+
     previous = None if dry_run else read_previous_levels(newest)
     outcome = run_alert_agent(curve, logger, use_llm=not no_llm, previous_levels=previous)
 

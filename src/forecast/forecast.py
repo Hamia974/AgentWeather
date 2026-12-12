@@ -88,3 +88,75 @@ def make_forecast(features, champions, n_origins=1, run_id=None):
             "created_at": created,
         }))
     return pd.concat(parts, ignore_index=True)
+
+
+# ---------- Day 16: the "next 24 hours" curve used by the agents ----------
+MAX_AGE_HOURS = 3         # newer data than this is "fresh"; older -> no alerts or reports
+MIN_FUTURE_HOURS = 18     # the curve must cover at least this many of the next 24 hours
+CURRENT_METRICS = ["temp", "humidity", "aqi", "wind_speed", "uv_index"]
+CURVE_COLUMNS = ["origin_time", "target_time", "horizon_hours", "metric", "forecast_value",
+                 "model_type", "model_version", "run_id", "created_at"]
+
+
+def data_age_hours(features, now):
+    return (pd.Timestamp(now) - features.index.max()) / pd.Timedelta(hours=1)
+
+
+def future_curve(features, champions, now=None, run_id=None,
+                 max_age_hours=MAX_AGE_HOURS, min_future_hours=MIN_FUTURE_HOURS):
+    """Forecast rows whose target hour is still in the FUTURE (the next 24 hours).
+
+    Origins are chosen by TIME, not by row count: every feature hour in (now - 24h, now].
+    Each origin forecasts origin + 24h, so together they cover (now, now + 24h]. Rows whose
+    target hour has already passed are dropped. If hours are missing, the curve has holes
+    instead of silently using old forecasts.
+
+    features: output of prepare_features (needs the lag columns).
+    Returns (curve, status). status["ok"] is False when the newest data is older than
+    max_age_hours ("stale_data") or the curve covers fewer than min_future_hours distinct
+    future hours ("low_coverage"). Callers must not publish alerts or reports when not ok.
+    """
+    now = pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)
+    newest = features.index.max()
+    age = data_age_hours(features, now)
+    status = {"ok": False, "reason": "", "now": now, "newest": newest,
+              "age_hours": float(age), "future_hours": 0, "max_age_hours": max_age_hours,
+              "min_future_hours": min_future_hours}
+    empty = pd.DataFrame(columns=CURVE_COLUMNS)
+
+    if age > max_age_hours:
+        status["reason"] = "stale_data"
+        return empty, status
+
+    window = features[(features.index > now - pd.Timedelta(hours=HORIZON_HOURS)) & (features.index <= now)]
+    if window.empty:
+        status["reason"] = "low_coverage"
+        return empty, status
+    curve = make_forecast(window, champions, n_origins=len(window), run_id=run_id)
+    curve = curve[curve["target_time"] > now].reset_index(drop=True)
+
+    status["future_hours"] = int(curve["target_time"].nunique())
+    if status["future_hours"] < min_future_hours:
+        status["reason"] = "low_coverage"
+        return curve, status
+    status["ok"], status["reason"] = True, "ok"
+    return curve, status
+
+
+def current_conditions(features, now=None, max_age_hours=MAX_AGE_HOURS):
+    """The newest observed conditions, or None if there are none recent enough.
+
+    Uses the newest row within max_age_hours whose reported values were NOT imputed
+    (an imputed placeholder is not an observation). Returns the values plus 'observed_at'."""
+    now = pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)
+    recent = features[(features.index <= now) & (features.index >= now - pd.Timedelta(hours=max_age_hours))]
+    flags = [f"{m}_imputed" for m in CURRENT_METRICS if f"{m}_imputed" in recent.columns]
+    if flags:
+        recent = recent[~recent[flags].astype(bool).any(axis=1)]
+    recent = recent.dropna(subset=[m for m in CURRENT_METRICS if m in recent.columns])
+    if recent.empty:
+        return None
+    row = recent.iloc[-1]
+    current = {m: float(row[m]) for m in CURRENT_METRICS if m in row.index}
+    current["observed_at"] = recent.index[-1]
+    return current

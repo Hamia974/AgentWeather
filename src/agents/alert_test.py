@@ -222,4 +222,13 @@ assert lg.flush(upload=False) == {"agent_call_log": 2, "agent_failure_log": 1, "
 assert len((logs.LOG_DIR / "agent_call_log.jsonl").read_text().strip().splitlines()) == 2
 assert not lg.calls  # cleared after a flush
 
+
+# ---------- Day 16: publish only from a usable future curve ----------
+ok_status = {"ok": True, "reason": "ok", "future_hours": 24, "age_hours": 0.5, "max_age_hours": 3, "min_future_hours": 18}
+lg2 = AgentLogger("run2")
+assert alert_agent.curve_usable(ok_status, lg2, "alert_agent") is True
+assert alert_agent.curve_usable({**ok_status, "ok": False, "reason": "stale_data", "age_hours": 7.0}, lg2, "alert_agent") is False
+assert alert_agent.curve_usable({**ok_status, "ok": False, "reason": "low_coverage", "future_hours": 9}, lg2, "alert_agent") is False
+assert [d["decision"] for d in lg2.decisions] == ["forecast_curve_ok", "skipped_stale_data", "skipped_low_coverage"]
+
 print("All alert agent checks passed.")
