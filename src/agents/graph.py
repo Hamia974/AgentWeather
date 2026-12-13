@@ -62,14 +62,14 @@ class Services:
     write_ledger: Callable = None      # (rows) -> None, waits for the Hopsworks insert job
 
     @classmethod
-    def default(cls, local=False):
+    def default(cls, local=False, incremental=False):
         from src.agents import alert_agent, drift_agent, report_agent
         from src.forecast import forecast, ledger
         from src.training.data import load_features_any, prepare_features
         from src.training.registry import get_registry
 
         return cls(
-            load_features=lambda offline: prepare_features(load_features_any(offline)),
+            load_features=lambda offline: prepare_features(load_features_any(offline, incremental=incremental)),
             load_champions=lambda: forecast.load_champions(get_registry(local)),
             future_curve=lambda features, champions, now, run_id: forecast.future_curve(
                 features, champions, now=now, run_id=run_id),
@@ -259,8 +259,10 @@ def mermaid():
     return build_graph(Services(*([None] * 9))).get_graph().draw_mermaid()
 
 
-def main(local=False, offline=False, dry_run=False, no_llm=False, trigger="auto", no_drift=False, no_ledger=False):
-    final = run_graph(Services.default(local), dry_run=dry_run, use_llm=not no_llm, offline=offline,
+def main(local=False, offline=False, dry_run=False, no_llm=False, trigger="auto", no_drift=False, no_ledger=False,
+         incremental=False):
+    """Returns the exit code: 1 when any node failed (Day 22: the hourly workflow must see failures)."""
+    final = run_graph(Services.default(local, incremental), dry_run=dry_run, use_llm=not no_llm, offline=offline,
                       trigger=trigger, run_drift=not no_drift, record_ledger=not no_ledger)
     print("\nGraph run:", " -> ".join(final.get("steps", [])))
     for error in final.get("errors", []):
@@ -270,6 +272,7 @@ def main(local=False, offline=False, dry_run=False, no_llm=False, trigger="auto"
         print(f"\n[{r['text_source'].upper()} | trigger: {r['trigger']}]\n\n{r['headline']}\n\n{r['body']}\n")
     if dry_run:
         print("(dry run: nothing was written to Hopsworks)")
+    return 1 if final.get("errors") else 0
 
 
 if __name__ == "__main__":
@@ -282,8 +285,11 @@ if __name__ == "__main__":
     parser.add_argument("--no-ledger", action="store_true", help="do not write the Forecast Ledger")
     parser.add_argument("--trigger", default="auto", choices=["manual", "daily", "new_alert", "auto"])
     parser.add_argument("--mermaid", action="store_true", help="print the graph diagram and exit")
+    parser.add_argument("--incremental", action="store_true",
+                        help="read only recent feature rows and merge them into data/features_cache.csv (Day 22)")
     args = parser.parse_args()
     if args.mermaid:
         print(mermaid())
     else:
-        main(args.local, args.offline, args.dry_run, args.no_llm, args.trigger, args.no_drift, args.no_ledger)
+        raise SystemExit(main(args.local, args.offline, args.dry_run, args.no_llm, args.trigger, args.no_drift,
+                              args.no_ledger, args.incremental))

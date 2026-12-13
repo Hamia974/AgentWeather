@@ -189,7 +189,7 @@ def write_report(plan, start, end, mode, live, path=REPORT_PATH):
     print("\n".join(lines))
 
 
-def run(start, end, apply=False):
+def run(start, end, apply=False, report_path=REPORT_PATH):
     from src.features.feature_store import FEATURE_FG, RAW_FG, existing_hours, write_features, write_raw
 
     grid = hourly_grid(start, end)
@@ -203,10 +203,11 @@ def run(start, end, apply=False):
     PLAN_DIR.mkdir(parents=True, exist_ok=True)
     plan["raw_rows"].to_csv(PLAN_DIR / "planned_raw.csv", index=False)
     plan["feature_rows"].to_csv(PLAN_DIR / "planned_features.csv")
-    write_report(plan, start, end, "APPLY" if apply else "DRY RUN (nothing written)", live.reset_index(drop=True))
+    write_report(plan, start, end, "APPLY" if apply else "DRY RUN (nothing written)", live.reset_index(drop=True),
+                 path=report_path)
 
     if not apply:
-        print(f"\n[OK] Dry run. Plan saved to {PLAN_DIR}/ and {REPORT_PATH}. Use --apply to write.")
+        print(f"\n[OK] Dry run. Plan saved to {PLAN_DIR}/ and {report_path}. Use --apply to write.")
         return plan
     if plan["raw_rows"].empty and plan["feature_rows"].empty:
         print("[OK] Nothing to write.")
@@ -257,10 +258,12 @@ if __name__ == "__main__":
     parser.add_argument("--hours", type=int, default=48, help="window size when --start is not given")
     parser.add_argument("--apply", action="store_true", help="write to Hopsworks (default: dry run)")
     parser.add_argument("--verify", action="store_true", help="only check for remaining gaps")
+    parser.add_argument("--report", default=str(REPORT_PATH),
+                        help="where to write the report (Day 22: the hourly run writes it to its log folder)")
     args = parser.parse_args()
 
     end = utc_hour(args.end) if args.end else default_end()
     start = utc_hour(args.start) if args.start else end - pd.Timedelta(hours=args.hours - 1)
     if start > end:
         parser.error("--start is after --end")
-    verify(start, end) if args.verify else run(start, end, apply=args.apply)
+    verify(start, end) if args.verify else run(start, end, apply=args.apply, report_path=Path(args.report))

@@ -1,0 +1,13 @@
+# Day 22: only what the hourly workflow needs (src.workflow.hourly and the stages it runs:
+# fill_gaps, run_pipeline / fetch_data, the LangGraph agents, retrain in plan mode).
+# The full list (training, LSTM, SHAP/LIME, EDA) stays in requirements.txt. Versions are pinned on Day 23.
+requests
+python-dotenv
+pandas
+numpy
+hopsworks[python]
+deltalake
+scikit-learn
+joblib
+langgraph
+pyyaml

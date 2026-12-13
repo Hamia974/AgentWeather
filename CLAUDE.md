@@ -18,10 +18,11 @@ Built so far (Days 2–18):
 - three standalone agents (Alert, Weather Report, Drift);
 - data recovery (`fill_gaps.py`), a future-only forecast curve, and reliable drift monitoring (Days 15–17);
 - LangGraph orchestration of the three agents (Day 18), the ledger node (Day 19), training hardening (Day 20);
-- a controlled retraining controller, disabled by default (Day 21).
+- a controlled retraining controller, disabled by default (Day 21);
+- the hourly GitHub Actions workflow and its runner `src/workflow/hourly.py`, inactive until `AGENTWEATHER_MODE` is set (Day 22).
 
 Not built yet:
-- GitHub Actions workflows (`.github/workflows/` is empty);
+- the CI test workflow (Day 23);
 - the Streamlit dashboard (`dashboard/` is empty);
 - notebooks (`notebooks/` is empty).
 
@@ -48,8 +49,8 @@ The full objectives and deliverables for every day are in **`docs/progress.md`, 
 | 19 | Complete agent integration | Completed (fresh-data dry run verified) |
 | 20 | Training pipeline hardening (improve the existing `src/training/` scripts; no duplicates) | Completed (live registration not exercised) |
 | 21 | Automated retraining (`src/training/retrain.py`) | Completed (disabled; live training and registration not exercised) |
-| 22 | Hourly GitHub Actions workflow (`fill_gaps` → `run_pipeline` → `run_forecast` → graph) | **Next** |
-| 23 | CI/CD, pinned dependencies, clean-install check | Planned |
+| 22 | Hourly GitHub Actions workflow (`.github/workflows/hourly_pipeline.yml`, `src/workflow/hourly.py`) | Completed (not activated on GitHub) |
+| 23 | CI/CD, pinned dependencies, clean-install check | **Next** |
 | 24 | Reusable inference layer | Planned |
 | 25 | Streamlit dashboard foundation | Planned |
 | 26 | Forecast dashboard | Planned |
@@ -90,7 +91,7 @@ The user is a CS student learning data engineering, ML and AI. Explain what each
 - Imports are absolute from the repo root (`from src.features...`), so run modules with `-m` from the repo root.
 
 Feature pipeline:
-- Full hourly pipeline (**writes to Hopsworks**): `python -m src.features.run_pipeline`
+- Full hourly pipeline (**writes to Hopsworks**): `python -m src.features.run_pipeline`. Day 22 opt-in flags: `--wait`, `--keep-existing` (never overwrite an hour already in `raw_observations`), `--require-live` (save only if AQICN or OpenWeather answered).
 - Fetch only, no writes: `python -m src.features.fetch_data`
 - Backfill: `python -m src.features.backfill --days N --dry-run`. Without `--dry-run` it uploads and overwrites existing hours. Do not re-run it over live data.
 - Gap recovery (Day 15). It is a dry run by default. It writes `docs/gap_recovery_report.md` and the plan files in `data/fill_gaps/`.
@@ -98,6 +99,7 @@ Feature pipeline:
   - Check from a date: `python -m src.features.fill_gaps --start 2026-12-04T07:00`
   - Add `--apply` to write to Hopsworks (**needs approval**), or `--verify` to re-read and list any hours still missing.
   - Hourly order: run `fill_gaps --apply` before `run_pipeline`.
+  - `--report PATH` writes the report elsewhere (the hourly runner uses its log folder).
 
 Training. Most scripts accept `--offline`, which uses `data/features_cache.csv`:
 - `python -m src.training.train_classical`, `train_sarimax` and `train_lstm`
@@ -112,7 +114,13 @@ Agents, each with `--dry-run`, plus `--no-llm` for templates only:
 - `python -m src.agents.alert_agent`
 - `python -m src.agents.report_agent --trigger auto`
 - `python -m src.agents.drift_agent`. The extra option `--threshold-scale 0.1` forces drift for a demo.
-- All three as one graph (Day 18): `python -m src.agents.graph --dry-run --no-llm`. It also takes `--offline`, `--local`, `--no-drift`, `--trigger auto|manual|daily|new_alert` (default `auto`), `--no-ledger` and `--mermaid`, which prints the diagram.
+- All three as one graph (Day 18): `python -m src.agents.graph --dry-run --no-llm`. It also takes `--offline`, `--local`, `--no-drift`, `--trigger auto|manual|daily|new_alert` (default `auto`), `--no-ledger`, `--incremental` (Day 22: recent rows only, merged into the feature cache) and `--mermaid`, which prints the diagram.
+
+Hourly workflow (Day 22; details: `docs/hourly_workflow.md`):
+- `python -m src.workflow.hourly --mode off|dry-run|collect|live` (add `--plan` to print the stages, `--no-llm`). Without `--mode` it uses `AGENTWEATHER_MODE`, and when that is unset nothing runs.
+- Stages: preflight → `fill_gaps` → collect (`run_pipeline --wait --keep-existing --require-live`) → `graph --incremental` → `retrain` (plan only, and only if drift requested it). `run_forecast` is not called: the graph is the single ledger writer.
+- It retries only temporary errors and never retries the live graph. Logs go to `logs/hourly/<run_id>/`, and the exit code is 1 when any stage failed.
+- On GitHub, scheduled runs are skipped until the repository variable `AGENTWEATHER_MODE` is set. `collect` and `live` start Hopsworks writes (**needs approval**). The workflow installs `requirements-hourly.txt`.
 
 Explainability: `python -m src.explain.explain --offline`
 
@@ -121,8 +129,9 @@ Explainability: `python -m src.explain.explain --offline`
 - `src.training.training_test`, `src.training.lstm_test`, `src.training.registry_test`, `src.training.retrain_test`
 - `src.forecast.forecast_test`, `src.explain.explain_test`
 - `src.agents.alert_test`, `src.agents.report_test`, `src.agents.drift_test`, `src.agents.graph_test`
+- `src.workflow.hourly_test`
 
-There is no linter or CI yet (Day 23).
+There is no linter or CI test workflow yet (Day 23).
 
 ## Feature pipeline architecture
 
@@ -221,7 +230,8 @@ The three agents still work as standalone scripts. Since Day 18 they also run as
 - Reading a whole table is slow (minutes for about 17.5k rows). Use `feature_store.read_window(name, start, end, columns)` or `existing_hours(...)`.
   - They filter on the Hopsworks side, read through `get_feature_group` (never creates a group), and retry 3 times.
   - The first query of a session can take about 30 s and may fail with "Deadline Exceeded" (cold start). Later queries take 2–3 s.
-  - `targets.load_features(hours=N)` reads only the last N hours. The default `None` still reads everything, for training.
+  - `targets.load_features(hours=N)` reads only the last N hours, and `start=T` reads from T. The default still reads everything, for training.
+  - `training/data.load_features_incremental` (Day 22, `graph --incremental`): `data/features_cache.csv` + `.meta.json`; re-reads only from (newest cached hour − 72 h), with a full read when there is no cache or after 7 days.
 - `write_raw` and `write_features` take `wait=True` to block until the Hopsworks insert job finishes.
 - `hopsworks_client.get_project()` caches one login per process. Get the feature store through it rather than calling `hopsworks.login` again.
 - Raw history stays un-imputed and is re-imputed on every run, so changes to imputation apply going forward without rewriting stored raw data.

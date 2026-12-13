@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-13. Current position: **Day 21 completed (retraining stays disabled; no live training or registration run). Next: Day 22.**
+Last updated: 2026-12-13. Current position: **Day 22 completed (workflow inactive until `AGENTWEATHER_MODE` and the secrets are set). Next: Day 23.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -38,8 +38,8 @@ Commit dates come from `git log`. Days 2–14 are development days, not calendar
 | 18 | LangGraph implementation | Completed | 2026-12-13 |
 | 19 | Complete agent integration | Completed | 2026-12-13 |
 | 20 | Training pipeline hardening | Completed | 2026-12-13 |
-| 21 | Automated retraining | Completed (disabled until approved) | 2026-12-13 (uncommitted) |
-| 22 | Hourly GitHub Actions workflow | Planned | |
+| 21 | Automated retraining | Completed (disabled until approved) | 2026-12-13 (e390dd2) |
+| 22 | Hourly GitHub Actions workflow | Completed (not activated on GitHub) | 2026-12-13 (uncommitted) |
 | 23 | CI/CD and automated quality checks | Planned | |
 | 24 | Reusable inference layer | Planned | |
 | 25 | Streamlit dashboard foundation | Planned | |
@@ -207,7 +207,7 @@ Objectives:
 Deliverables: retraining workflow, eligibility checks, model evaluation artifacts, registry verification, failure handling. Automatic retraining stays disabled until enough live data exists and the project owner approves enabling it.
 
 #### Day 22: Hourly GitHub Actions workflow
-Status: **Planned.**
+Status: **Completed** (2026-12-13). The workflow is not active on GitHub until the secrets and the variable `AGENTWEATHER_MODE` are set (needs approval).
 Objectives:
 1. Create an hourly scheduled workflow.
 2. Configure Python 3.12.
@@ -1084,6 +1084,96 @@ Remaining tasks (each needs approval):
 - A `--register` run. It changes production champions only where a candidate is strictly better (plus `--min-gain`), and it creates the Hopsworks table `retrain_log`.
 - Enabling automatic retraining (`RETRAIN_ENABLED=true`) once ≥ 168 genuine live hours exist after the champions' data (2 today). The hourly workflow (Day 22) supplies those hours.
 - Day 22 can call `retrain` after the drift step. It stays disabled without the switch.
+
+### Day 22: Hourly GitHub Actions workflow (2026-12-13)
+
+Status: **Completed.** The workflow and its runner exist and are tested offline, and a local end-to-end run in `dry-run` mode passed. Nothing is active on GitHub yet: scheduled runs are skipped until the repository variable `AGENTWEATHER_MODE` is set, and the secrets have not been added. No Hopsworks write was made today. Retraining stays disabled.
+
+Day 21 commit: `e390dd2` "Day 21: controlled retraining with eligibility checks, isolated candidates and run records", pushed to `origin/main`; local and remote were synchronized.
+
+Objectives (roadmap section 2):
+- An hourly schedule, Python 3.12 and only the necessary dependencies.
+- Repository secrets.
+- The sequence `fill_gaps` → `run_pipeline` → forecast → LangGraph agents.
+- Concurrency control, timeouts and preserved logs.
+- Recovery of missed runs.
+- Retries for temporary failures, filtered reads, and no silent incomplete forecasts.
+
+Implementation details (full explanation: `docs/hourly_workflow.md`):
+- **New `.github/workflows/hourly_pipeline.yml`:**
+  - triggers: cron `7 * * * *` plus a manual run with a mode choice;
+  - the job is skipped on schedule unless `AGENTWEATHER_MODE` is `dry-run`, `collect` or `live`;
+  - `concurrency: hourly-pipeline` (no cancelling a running write); `timeout-minutes: 55`; `permissions: contents: read`;
+  - Python 3.12 with a pip cache; `pip install -r requirements-hourly.txt`;
+  - the feature cache is kept with `actions/cache` (one entry per day);
+  - secrets are passed only to the step that runs the stages; `RETRAIN_ENABLED: "false"`;
+  - the logs are uploaded as an artifact (`if: always()`, kept 14 days).
+- **New `src/workflow/hourly.py`, the runner.** The workflow calls only this module, so the order and the safety rules are testable Python:
+  - stages: preflight (required secrets present, names only) → `fill_gaps` → collect → agents (graph) → retrain plan (only if drift requested it);
+  - modes: `off`, `dry-run`, `collect` (writes data), `live` (also writes agent outputs);
+  - retries only on temporary errors (timeouts, connections, 429/5xx, "Deadline Exceeded", Kafka/RPC, `SourceUnavailable`), with growing waits, and never for the live graph;
+  - per-stage timeouts (exit 124 = temporary); a stage whose inputs failed is skipped;
+  - logs go to `logs/hourly/<run_id>/<stage>.log` with secret values redacted, plus `summary.json`, `summary.md` and the GitHub step summary;
+  - the exit code is 1 when any stage failed;
+  - empty secret variables (an unset GitHub secret is "") are removed, so code defaults such as `GROQ_MODEL` still apply; without a Groq key the agents use templates;
+  - `run_forecast` is not called: the graph's `record_forecast` is the single ledger writer (CLAUDE.md rule).
+- **`run_pipeline.py`:** new opt-in flags `--wait`, `--keep-existing` (never overwrite an hour already in `raw_observations`; write nothing if this cannot be checked) and `--require-live` (save only if AQICN or OpenWeather answered, else `SourceUnavailable`). The defaults are unchanged.
+- **`training/data.py`:** `load_features_incremental` (cache + metadata, a 72 h overlap re-read, a full refresh after 7 days, and an empty read keeps the cache) and `load_features_any(..., incremental=False)`. **`targets.load_features(start=...)`** gives a filtered read from a time.
+- **`graph.py`:** new `--incremental` flag; `main` returns exit code 1 when any node failed (previously the CLI always exited 0).
+- **`fill_gaps.py`:** new `--report PATH`. The runner writes the report to its log folder, so the hand-kept `docs/gap_recovery_report.md` is not overwritten every hour.
+- **New `requirements-hourly.txt`:** without torch, shap, lime, statsmodels and matplotlib; with pyyaml for the workflow test.
+
+Files created:
+- `.github/workflows/hourly_pipeline.yml`, `requirements-hourly.txt`
+- `src/workflow/__init__.py`, `src/workflow/hourly.py`, `src/workflow/hourly_test.py`
+- `docs/hourly_workflow.md`
+
+Files modified:
+- `src/features/run_pipeline.py`, `src/features/fill_gaps.py`, `src/features/targets.py`
+- `src/training/data.py`, `src/agents/graph.py`
+- `CLAUDE.md`, `docs/progress.md`
+
+Commands executed:
+- `python -m src.workflow.hourly_test`
+- The full offline suite (14 modules).
+- `python -m src.workflow.hourly --mode live --plan` (prints the stages only).
+- A read-only comparison of an incremental read with a full read, using a scratch cache.
+- `python -m src.workflow.hourly --mode dry-run --no-llm` (reads only).
+
+Test results (actual output):
+- **`hourly_test`, 15 check groups, all passed:**
+  - stages, flags and order per mode (recovery before the pipeline; no `--execute`, `--register` or `run_forecast` in any mode; the live graph has 1 try);
+  - temporary vs permanent error detection;
+  - secret names, redaction of values, preflight;
+  - mode resolution (off by default, invalid modes rejected);
+  - the runner with a fake process launcher: a normal run; the retrain plan only when drift asked; a temporary error retried with growing waits; a permanent error not retried while later stages still run and the run is reported as failed; the retry limit; a timeout retried; the live graph not retried and the retrain plan skipped after a graph failure; missing secrets run nothing; empty secrets dropped and templates used without Groq;
+  - the workflow file: cron, manual mode, permissions, concurrency, timeout, Python 3.12, `requirements-hourly.txt`, every secret referenced by name only and only in the run step, `RETRAIN_ENABLED=false`, logs kept `always()`;
+  - `run_pipeline` flags with a fake fetch and a fake Hopsworks: wait passed through; an existing hour is not overwritten (features only); no live source → `SourceUnavailable` and nothing written; an unreadable check → nothing written;
+  - the incremental cache: full read first; then 76 rows read instead of 203; a recovered row replaced; same values as a full read; an empty read keeps the cache; a refresh after 7 days; broken metadata → full read;
+  - the hourly imports load none of torch, shap, lime, statsmodels or matplotlib.
+- **Full offline suite: all 14 modules pass**, and none logs in to Hopsworks.
+- **Incremental vs full read on Hopsworks (read-only):**
+  - full: 17,745 rows in 63 s; incremental: 73 rows read in 5 s, 17,745 rows after the merge;
+  - the timestamps are identical; the largest numeric difference after `prepare_features` is 5.7e-14 (CSV float round trip); the 7 imputation flags are identical; only the integer width of hour/day/month differs (int64 vs int32).
+- **Local run `--mode dry-run --no-llm`: all stages ok in 1 min 39 s:**
+  - `fill_gaps` (plan): 48 hours checked (2026-12-11 14:00 → 2026-12-13 13:00), 1 live observation kept, 5 raw + 5 feature rows would be recovered (09:00–13:00), with the report written to `logs/hourly/20261213T140911Z/`;
+  - collect: `fetch_data` answered (AQICN AQI 157);
+  - agents: "load_data:17745 rows -> forecast:stale_data -> record_forecast:nothing_valid (0 written, 0 new) -> drift:no drift -> finish". The data is 6 h old, so alerts and the report were skipped, as intended;
+  - retrain plan: not needed.
+
+Issues encountered and fixes applied (for the report):
+- **`fill_gaps` always rewrote the tracked `docs/gap_recovery_report.md`**, which has a hand-written run history. Fixed by adding `--report`; the runner writes the report into its log folder.
+- **An unset GitHub secret is an empty string,** and `os.getenv("GROQ_MODEL", default)` then returns "" instead of the default. Fixed: the runner removes empty secret variables.
+- **The graph CLI always exited 0,** even when a node failed, so the workflow could not see the failure. It now exits 1.
+- **The runner did not read `.env` for local runs** (the preflight reported missing secrets). Fixed with `load_dotenv()`, which never overrides variables already set.
+- **A test fake recorded an extra call,** making a "nothing written" assertion fail. The test was fixed; the code was correct.
+
+Remaining tasks (each needs approval):
+- Add the repository secrets on GitHub (a GitHub settings change, done by the owner in the web interface).
+- A first manual `dry-run` run on GitHub Actions.
+- Set `AGENTWEATHER_MODE=collect`, which starts hourly Hopsworks data writes (`fill_gaps --apply`, `run_pipeline`).
+- Set `AGENTWEATHER_MODE=live`, which also turns on the graph's live writes (ledger, alerts, report, logs, drift log). This is the pending live graph approval.
+- Day 23: pinned versions, a test workflow, and a clean-install check of `requirements-hourly.txt` on Python 3.12.
 
 ---
 

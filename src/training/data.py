@@ -8,6 +8,7 @@ Day 20 hardening (shared by every training script, so there is no duplicate logi
     library versions, seed), so a run can be reproduced and compared.
 """
 import hashlib
+import json
 import platform
 from pathlib import Path
 
@@ -61,8 +62,89 @@ def prepare_features(df):
     return add_lag_features(df)
 
 
-def load_features_any(offline=False):
-    """Hopsworks first (and cache it). Falls back to local files."""
+CACHE_OVERLAP_HOURS = 72      # an incremental read re-reads this much before the cache's newest row
+CACHE_FULL_REFRESH_HOURS = 168  # after this long, read the whole table again (catches older rewrites)
+
+
+def _cache_meta_path(cache_path):
+    return Path(cache_path).with_suffix(".meta.json")
+
+
+def read_feature_cache(cache_path=CACHE_PATH):
+    df = pd.read_csv(cache_path, index_col=0)
+    df.index = pd.to_datetime(df.index, utc=True)
+    df.index.name = "timestamp"
+    return df
+
+
+def merge_recent(cache, recent, start):
+    """Cache rows before `start` + every row read from Hopsworks from `start` on (they replace
+    the cached copies, e.g. placeholders that fill_gaps has since recovered). An empty read keeps
+    the cache unchanged (rows never disappear from the table, so empty means 'nothing new')."""
+    if recent is None or len(recent) == 0:
+        return cache
+    recent = recent.copy()
+    recent.index = pd.to_datetime(recent.index, utc=True)
+    merged = pd.concat([cache[cache.index < pd.Timestamp(start)], recent])
+    merged = merged[~merged.index.duplicated(keep="last")].sort_index()
+    merged.index.name = "timestamp"
+    return merged
+
+
+def load_features_incremental(cache_path=CACHE_PATH, now=None, overlap_hours=CACHE_OVERLAP_HOURS,
+                              full_refresh_hours=CACHE_FULL_REFRESH_HOURS, read_recent=None, read_all=None):
+    """Day 22: features for the hourly run without downloading the whole table every hour.
+    A full read happens when there is no cache, no metadata, or the last full read is older than
+    full_refresh_hours. Otherwise only the rows from (newest cached hour - overlap_hours) are read,
+    filtered on the Hopsworks side. Returns (frame, info) where info["mode"] is "full" or "incremental".
+    read_recent(start) and read_all() default to targets.load_features (tests pass fakes)."""
+    if read_recent is None or read_all is None:
+        from src.features.targets import load_features
+
+        read_recent = read_recent or (lambda start: load_features(start=start))
+        read_all = read_all or load_features
+    now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
+    cache_path, meta_path = Path(cache_path), _cache_meta_path(cache_path)
+
+    meta, cache = {}, None
+    if cache_path.exists() and meta_path.exists():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            full_at = pd.Timestamp(meta["full_read_at"])
+            if now - full_at < pd.Timedelta(hours=full_refresh_hours):
+                cache = read_feature_cache(cache_path)
+        except (ValueError, KeyError, OSError) as error:
+            print(f"[WARNING] Feature cache unusable ({error}); doing a full read.")
+            cache = None
+
+    if cache is None or len(cache) == 0:
+        df, info = read_all(), {"mode": "full"}
+        meta = {"full_read_at": str(now)}
+    else:
+        start = cache.index.max() - pd.Timedelta(hours=overlap_hours)
+        recent = read_recent(start)
+        df = merge_recent(cache, recent, start)
+        info = {"mode": "incremental", "read_from": str(start), "rows_read": int(len(recent))}
+    df.index = pd.to_datetime(df.index, utc=True)
+    df.index.name = "timestamp"
+    meta["last_read_at"] = str(now)
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(cache_path)
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    info.update(rows=int(len(df)), newest=str(df.index.max()) if len(df) else None)
+    print(f"[INFO] Features: {info['mode']} read, {info['rows']} rows"
+          + (f" ({info['rows_read']} read from {info['read_from']})" if info["mode"] == "incremental" else ""))
+    return df, info
+
+
+def load_features_any(offline=False, incremental=False):
+    """Hopsworks first (and cache it). Falls back to local files.
+    incremental=True (Day 22, hourly workflow): only recent rows are read (load_features_incremental)."""
+    if not offline and incremental:
+        try:
+            return load_features_incremental()[0]
+        except Exception as error:
+            print(f"[WARNING] Incremental Hopsworks read failed: {error}")
     if not offline:
         try:
             from src.features.targets import load_features

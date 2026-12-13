@@ -51,13 +51,15 @@ def build_training_frame(features_df):
     return train, forecast_only
 
 
-def load_features(hours=None):
+def load_features(hours=None, start=None):
     """Read the weather_features group from Hopsworks.
-    hours=None reads every row (training). hours=N reads only the last N hours,
-    filtered on the Hopsworks side (much faster; for live forecasting)."""
+    hours=None and start=None read every row (training). hours=N reads only the last N hours and
+    start=T only the rows from T on, filtered on the Hopsworks side (much faster)."""
     from src.features.feature_store import FEATURE_FG, get_feature_fg, read_window
 
-    if hours is None:
+    if start is not None:
+        df = read_window(FEATURE_FG, pd.Timestamp(start))
+    elif hours is None:
         df = get_feature_fg().read()
     else:
         df = read_window(FEATURE_FG, pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=hours))
