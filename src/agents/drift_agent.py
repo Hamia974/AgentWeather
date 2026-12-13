@@ -409,14 +409,12 @@ def read_last_retrain_request():
         return None, False
 
 
-def main(local=False, offline=False, dry_run=False, scale=1.0):
-    from src.forecast.forecast import load_champions
-    from src.training.registry import get_registry
-
-    now = pd.Timestamp.now(tz="UTC")
-    run_id = now.strftime("%Y%m%d%H%M")
-    logger = AgentLogger(run_id)
-    features = prepare_features(load_features_any(offline))
+def run_drift_checks(features, champions, now, logger, offline=False, dry_run=False, scale=1.0):
+    """The whole drift check on already-loaded features and champions (used by main and by the
+    LangGraph drift node). Saves the drift log, alerts the team and sets the GitHub output unless
+    dry_run. Does NOT flush the logger: the caller does that once per run.
+    Returns {"rows", "outcome", "forecast_counts", "live_hours"}."""
+    run_id = logger.run_id
     train_df, _ = build_training_frame(features)
     train, _val = time_split(train_df.dropna(subset=feature_columns()))
 
@@ -434,7 +432,6 @@ def main(local=False, offline=False, dry_run=False, scale=1.0):
           f"{'unknown' if live_hours is None else len(live)} of them genuine live hours.")
     rows = data_drift_checks(train, live, now, scale)
 
-    champions = load_champions(get_registry(local))
     counts = {}
     try:
         if offline:
@@ -469,6 +466,19 @@ def main(local=False, offline=False, dry_run=False, scale=1.0):
         if outcome["n_drift"]:
             print(f"[OK] Team alerted via: {notify_team(team_message(rows, outcome, now))}")
         set_github_output(outcome["retrain"])
+    return {"rows": rows, "outcome": outcome, "forecast_counts": counts,
+            "live_hours": None if live_hours is None else len(live)}
+
+
+def main(local=False, offline=False, dry_run=False, scale=1.0):
+    from src.forecast.forecast import load_champions
+    from src.training.registry import get_registry
+
+    now = pd.Timestamp.now(tz="UTC")
+    logger = AgentLogger(now.strftime("%Y%m%d%H%M"))
+    features = prepare_features(load_features_any(offline))
+    champions = load_champions(get_registry(local))
+    run_drift_checks(features, champions, now, logger, offline, dry_run, scale)
     logger.flush(upload=not dry_run)
 
 

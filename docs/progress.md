@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-13. Current position: **Day 17 completed and verified live. Next: Day 18.**
+Last updated: 2026-12-13. Current position: **Day 18 completed. Next: Day 19.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -35,7 +35,7 @@ Commit dates come from `git log`. Days 2–14 are development days, not calendar
 | 15 | Data recovery and pipeline reliability | Completed | 2026-12-11 |
 | 16 | Forecast and agent correctness | Completed | 2026-12-11 |
 | 17 | Drift monitoring reliability | Completed | 2026-12-13 |
-| 18 | LangGraph implementation | Planned | |
+| 18 | LangGraph implementation | Completed | 2026-12-13 |
 | 19 | Complete agent integration | Planned | |
 | 20 | Training pipeline hardening | Planned | |
 | 21 | Automated retraining | Planned | |
@@ -151,7 +151,7 @@ Do not enable automatic retraining until enough real live observations and resol
 ### Phase 2: LangGraph agent orchestration
 
 #### Day 18: LangGraph implementation
-Status: **Planned.**
+Status: **Completed** (2026-12-13).
 Objectives:
 1. Install and configure LangGraph.
 2. Design a shared `AgentState`.
@@ -692,6 +692,82 @@ Live verification (2026-12-13, approved run of `python -m src.agents.drift_agent
 Remaining tasks:
 - Drift can only be judged after at least 72 live hours exist, about 3 days of hourly pipeline runs. Model drift also needs ≥ 24 champion forecasts from ≥ 12 hourly origins. Both depend on the hourly workflow (Day 22).
 - The training baseline still needs the whole `weather_features` table, which is slow and can time out.
+
+Commit: `10bfe61` "Day 17: drift monitoring on live hours with eligible forecasts and retrain safeguards", pushed to `origin/main` on 2026-12-13. Local and remote were at the same commit afterwards.
+
+### Day 18: LangGraph implementation (2026-12-13)
+
+Status: **Completed.**
+
+Objectives:
+- Install and configure LangGraph.
+- Design a shared `AgentState`.
+- Create nodes for forecast processing and the Alert, Report and Drift Agents.
+- Define the edges and conditional routing.
+- Handle failures.
+- Keep the standalone agents working.
+
+Implementation details (full explanation and diagram: `docs/agent_graph.md`):
+- **Dependency.** `langgraph` was added to `requirements.txt`; version 1.3.3 is installed, with langchain-core 1.9.4. It stays unpinned like the other dependencies until Day 23.
+- **`src/agents/state.py`: `AgentState`**, a `TypedDict` with:
+  - run settings: `run_id`, `now`, `dry_run`, `use_llm`, `offline`, `trigger`, `run_drift`, `logger`;
+  - data: `features`, `champions`;
+  - forecast: `curve`, `curve_status`;
+  - alerts: `alerts`, `new_alerts`;
+  - report: `report_trigger`, `report`;
+  - `drift`;
+  - `steps` and `errors`, which accumulate through `operator.add`.
+- **`src/agents/graph.py`: 7 nodes**, `load_data → forecast → alert → plan_report → report → drift → finish`.
+  - Each node wraps existing functions: `future_curve`, `curve_usable`, `run_alert_agent`, `report_needed`, `run_report_agent`, `current_conditions` and `run_drift_checks`. No agent logic was rewritten.
+- **Routing.**
+  - A curve with status `stale_data` or `low_coverage`, or a failed forecast, **skips alert and report** and goes to drift (or to finish with `--no-drift`).
+  - `plan_report` applies the existing `report_needed` rule for `--trigger auto`.
+  - A failed alert step skips the report.
+- **Failure handling.** `guarded(name, on_error)` turns an exception into `state["errors"]`, a `node_failed` decision and safe default values, so the run always reaches `finish`.
+- **Logging.** One `AgentLogger` per run, flushed once in `finish`. `finish` also logs a `run_finished` decision listing the steps and errors.
+- **Testability.**
+  - A `Services` dataclass holds every read and write. `Services.default(local)` connects the real functions; the tests pass fakes.
+  - `run_graph` defaults to `dry_run=True`.
+- **`drift_agent.py`.** The body of `main` was extracted into `run_drift_checks(features, champions, now, logger, offline, dry_run, scale)`, so the graph and the CLI share it. `main` still loads the data, calls it and flushes. Its behaviour and CLI are unchanged.
+- **Unchanged:** the standalone CLIs of `alert_agent` and `report_agent`, all feature groups and schemas, and the models.
+
+Files created:
+- `src/agents/state.py`, `src/agents/graph.py`, `src/agents/graph_test.py`
+- `docs/agent_graph.md`
+
+Files modified:
+- `src/agents/drift_agent.py` (the extraction only)
+- `requirements.txt`, `CLAUDE.md`, `docs/progress.md`
+
+Commands executed:
+- `pip install langgraph==1.3.3`
+- `python -m src.agents.graph_test`, then the full offline suite (12 modules).
+- `python -m src.agents.graph --offline --local --dry-run --no-llm --trigger manual`
+- `python -m src.agents.graph --mermaid`
+
+Test results (actual output):
+- **`graph_test`: 10 check groups pass:**
+  - full path in order, with one alert saved, one report saved, drift run and **one** log flush;
+  - dry run: nothing saved, logs not uploaded, drift told it is a dry run;
+  - **stale data:** `load_data → forecast → drift → finish`, nothing saved, `skipped_stale_data` logged;
+  - **low coverage:** the same skip; with `run_drift=False` the run goes straight to finish;
+  - report triggers: no report before 06:00 Pakistan time without hazards; `new_alert` with a hazard; `daily` after 06:00; no report when one was already written today;
+  - a failing alert step: error recorded, `node_failed` logged, no report, drift still runs;
+  - failing load, forecast or drift steps are all contained;
+  - a run through the **real** `forecast.future_curve` with 10-hour-old features is routed as `stale_data`;
+  - the routing functions on their own;
+  - the Mermaid diagram lists every node, and the standalone agents and `run_drift_checks` exist.
+- **Full offline suite: all 12 modules pass.**
+- **Offline graph dry run on the real cached data** (17,706 rows): "Newest data is 26.6 hours old (limit 3 h). Nothing published." Then `Graph run: load_data:17706 rows -> forecast:stale_data -> drift:no drift -> finish:logged {'agent_call_log': 0, 'agent_failure_log': 0, 'agent_decision_log': 3}`. Alert and report were correctly skipped, because the hourly pipeline has not run since the Day 15 recovery.
+
+Issues encountered and fixes applied (for the report):
+- `requirements.txt` had no trailing newline, so appending `langgraph` produced the line `limelanggraph`. This was spotted in the diff and fixed before committing.
+- The fresh-data path (alerts and a report published from a usable curve) cannot be shown on real data until the hourly pipeline runs again. The newest feature row is more than 24 h old, and running the pipeline writes to Hopsworks, which needs approval. That path is covered by the offline tests.
+
+Remaining tasks:
+- An online dry run of the graph (`python -m src.agents.graph --dry-run --no-llm`) was not repeated. It reads the same Hopsworks data and would take the same stale-data path. Repeat it on Day 19 once fresh data exists.
+- `load_data` reads the whole `weather_features` table, because drift needs the training baseline. It is slow and can hit the cold-start timeout (Day 22).
+- The graph does not write Forecast Ledger rows yet. `run_forecast` still does that (Day 19).
 
 ---
 

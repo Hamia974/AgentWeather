@@ -11,3 +11,4 @@ joblib
 torch
 shap
 lime
+langgraph

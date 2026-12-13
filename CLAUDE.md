@@ -8,17 +8,18 @@ AgentWeather is an agentic weather and air-quality forecasting system for Lahore
 
 The system forecasts 8 outputs 24 hours ahead: `aqi`, `temp`, `precip`, `rain_prob` (stored as 0–1, shown as %), `humidity`, `uv_index`, `wind_speed` and `wind_dir`. Keep these metric definitions.
 
-Built so far (Days 2–14):
+Built so far (Days 2–18):
 - the hourly feature pipeline and a 2-year backfill;
 - EDA;
 - five model families compared;
 - 8 champions in the Hopsworks Model Registry;
 - the hourly forecast job and the Forecast Ledger;
 - SHAP and LIME explanations;
-- three standalone agents (Alert, Weather Report, Drift).
+- three standalone agents (Alert, Weather Report, Drift);
+- data recovery (`fill_gaps.py`), a future-only forecast curve, and reliable drift monitoring (Days 15–17);
+- LangGraph orchestration of the three agents (Day 18).
 
 Not built yet:
-- LangGraph orchestration;
 - GitHub Actions workflows (`.github/workflows/` is empty);
 - the Streamlit dashboard (`dashboard/` is empty);
 - notebooks (`notebooks/` is empty).
@@ -42,8 +43,8 @@ The full objectives and deliverables for every day are in **`docs/progress.md`, 
 | 15 | Data recovery and pipeline reliability (`fill_gaps.py`, filtered reads, persist all missing hours) | Completed |
 | 16 | Forecast and agent correctness (`future_curve`, freshness, coverage) | Completed |
 | 17 | Drift monitoring reliability (time windows, live-only counts, `drift_log` fix) | Completed (live `drift_log` upload verified) |
-| 18 | LangGraph implementation (`src/agents/graph.py`, `state.py`) | **Next** |
-| 19 | Complete agent integration | Planned |
+| 18 | LangGraph implementation (`src/agents/graph.py`, `state.py`) | Completed |
+| 19 | Complete agent integration | **Next** |
 | 20 | Training pipeline hardening (improve the existing `src/training/` scripts; no duplicates) | Planned |
 | 21 | Automated retraining (stays disabled until approved) | Planned |
 | 22 | Hourly GitHub Actions workflow (`fill_gaps` → `run_pipeline` → `run_forecast` → graph) | Planned |
@@ -109,6 +110,7 @@ Agents, each with `--dry-run`, plus `--no-llm` for templates only:
 - `python -m src.agents.alert_agent`
 - `python -m src.agents.report_agent --trigger auto`
 - `python -m src.agents.drift_agent`. The extra option `--threshold-scale 0.1` forces drift for a demo.
+- All three as one graph (Day 18): `python -m src.agents.graph --dry-run --no-llm`. It also takes `--offline`, `--local`, `--no-drift`, `--trigger auto|manual|daily|new_alert` (default `auto`) and `--mermaid`, which prints the diagram.
 
 Explainability: `python -m src.explain.explain --offline`
 
@@ -116,7 +118,7 @@ Explainability: `python -m src.explain.explain --offline`
 - `src.features.pipeline_test`, `src.features.targets_test`, `src.features.fill_gaps_test`
 - `src.training.training_test`, `src.training.lstm_test`, `src.training.registry_test`
 - `src.forecast.forecast_test`, `src.explain.explain_test`
-- `src.agents.alert_test`, `src.agents.report_test`, `src.agents.drift_test`
+- `src.agents.alert_test`, `src.agents.report_test`, `src.agents.drift_test`, `src.agents.graph_test`
 
 There is no linter or CI yet (Day 23).
 
@@ -160,7 +162,14 @@ There is no linter or CI yet (Day 23).
 
 ## Agents
 
-All three agents are standalone scripts. LangGraph comes on Day 18.
+The three agents still work as standalone scripts. Since Day 18 they also run as one LangGraph graph (details: `docs/agent_graph.md`):
+- `state.py`: `AgentState` (TypedDict). `steps` and `errors` accumulate through `operator.add`.
+- `graph.py`: the nodes `load_data → forecast → alert → plan_report → report → drift → finish`. They wrap the existing functions; do not duplicate agent logic in the graph.
+  - Routing: a curve with status `stale_data` or `low_coverage` (or a failed forecast) skips alert and report and goes to drift. A failed alert skips the report.
+  - `guarded()` turns a node exception into `state["errors"]` plus a `node_failed` decision.
+  - One `AgentLogger` is flushed once in `finish`.
+  - All I/O goes through the `Services` dataclass; tests pass fakes. `run_graph(...)` defaults to `dry_run=True`.
+- `drift_agent.run_drift_checks(features, champions, now, logger, offline, dry_run)` holds the drift logic. `drift_agent.main` and the graph both call it.
 
 - `llm.py`: Groq chat API through `requests`. It retries timeouts, 429 and 5xx errors and never raises: callers get `ok=False` and must use their fallback.
 - `logs.py`: one `AgentLogger` per run. Its `flush()` uploads each log table once per run and appends a local copy to `logs/*.jsonl`.
