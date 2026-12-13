@@ -65,3 +65,67 @@ assert list(predict_frame(wind, val).columns) == ["wind_dir_sin", "wind_dir_cos"
 assert score_bundle(wind, val)["rmse"] < 1e-6
 
 print("All registry checks passed.")
+
+# ---------- Day 20: registration verification, feature compatibility, decisions report ----------
+import json
+import os
+
+from src.training.select_best import missing_features, verify_registration, write_decisions
+
+good["info"]["beats_naive"] = True
+# 7. a registration is read back: version and predictions must match
+reg = LocalRegistry(tempfile.mkdtemp())
+r = decide(reg, "temp", good, score_bundle(good, val), val)
+assert r["action"] == "registered" and r["verified"] is True and r["beats_naive"] is True
+assert verify_registration(reg, "temp", 1, good, val) == (True, "read back, predictions match")
+assert verify_registration(reg, "temp", 2, good, val)[0] is False                     # wrong version
+assert "predicts differently" in verify_registration(reg, "temp", 1, bad, val)[1]      # a different model
+
+
+class LossyRegistry(LocalRegistry):
+    """Stores something other than what it was given (a broken upload)."""
+    def register(self, metric, bundle, metrics, description):
+        return super().register(metric, bad, metrics, description)
+
+
+class UnreadableRegistry(LocalRegistry):
+    def latest(self, metric):
+        if getattr(self, "registered", False):
+            raise ConnectionError("registry offline")
+        return None
+
+    def register(self, metric, bundle, metrics, description):
+        self.registered = True
+        return 1
+
+
+r = decide(LossyRegistry(tempfile.mkdtemp()), "temp", good, score_bundle(good, val), val)
+assert r["action"] == "registered" and r["verified"] is False and "VERIFICATION FAILED" in r["reason"]
+r = decide(UnreadableRegistry(tempfile.mkdtemp()), "temp", good, score_bundle(good, val), val)
+assert r["verified"] is False and "could not be read back" in r["reason"]
+r = decide(LocalRegistry(tempfile.mkdtemp()), "temp", good, score_bundle(good, val), val, dry_run=True)
+assert r["verified"] is None                                                        # nothing to verify in a dry run
+print("[ok] registration verification")
+
+# 8. a champion that needs features the data no longer has is named in the reason (rule unchanged: replace)
+reg = LocalRegistry(tempfile.mkdtemp())
+old = make_bundle("temp", "ridge", {"temp": LinearRegression().fit(val[["f1"]], change)}, ["f1", "old_feature"],
+                  {"naive_rmse": 2.0, "val_range": "test"})
+reg.register("temp", old, {}, "old")
+assert missing_features(old, val) == ["old_feature"] and missing_features(good, val) == []
+r = decide(reg, "temp", good, score_bundle(good, val), val)
+assert r["action"] == "registered" and "old_feature" in r["reason"] and r["champion_version"] == 1
+print("[ok] feature compatibility")
+
+# 9. the decisions report: markdown with beats-naive / verified columns, plus a JSON copy with the manifest
+folder = tempfile.mkdtemp()
+path = os.path.join(folder, "decisions.md")
+manifest = {"train_rows": 10, "train_range": ["a", "b"], "val_rows": 5, "train_sha256": "f" * 64,
+            "scikit_learn": "x", "pandas": "y", "numpy": "z", "seed": 42}
+write_decisions([r], "test run", path, manifest)
+text = open(path, encoding="utf-8").read()
+assert "| Beats naive |" in text and "| Verified |" in text and "| yes |" in text and "seed 42" in text
+saved = json.load(open(os.path.join(folder, "decisions.json"), encoding="utf-8"))
+assert saved["manifest"]["seed"] == 42 and saved["decisions"][0]["metric"] == "temp"
+print("[ok] decisions report")
+print("All Day 20 registry checks passed.")

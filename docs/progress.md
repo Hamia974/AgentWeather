@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-13. Current position: **Day 19 completed (fresh-data verification done). Next: Day 20.**
+Last updated: 2026-12-13. Current position: **Day 20 completed (no live registration run). Next: Day 21.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -37,7 +37,7 @@ Commit dates come from `git log`. Days 2–14 are development days, not calendar
 | 17 | Drift monitoring reliability | Completed | 2026-12-13 |
 | 18 | LangGraph implementation | Completed | 2026-12-13 |
 | 19 | Complete agent integration | Completed | 2026-12-13 |
-| 20 | Training pipeline hardening | Planned | |
+| 20 | Training pipeline hardening | Completed | 2026-12-13 |
 | 21 | Automated retraining | Planned | |
 | 22 | Hourly GitHub Actions workflow | Planned | |
 | 23 | CI/CD and automated quality checks | Planned | |
@@ -180,7 +180,7 @@ Deliverables: working LangGraph orchestration, integration tests, sample agent e
 ### Phase 3: Training automation and MLOps
 
 #### Day 20: Training pipeline hardening
-Status: **Planned.** Improve the existing scripts in `src/training/` (`train_classical.py`, `train_lstm.py`, `train_sarimax.py`, `select_best.py`, `champions.py`, `registry.py`, `scoring.py`). Do not create duplicates.
+Status: **Completed** (2026-12-13). Improve the existing scripts in `src/training/` (`train_classical.py`, `train_lstm.py`, `train_sarimax.py`, `select_best.py`, `champions.py`, `registry.py`, `scoring.py`). Do not create duplicates.
 Objectives:
 1. Make training reproducible.
 2. Validate training datasets.
@@ -906,6 +906,86 @@ Remaining tasks (Day 19):
 Superseded plan (kept for the record):
 - **Needs approval:** finish the data refresh. Re-run `fill_gaps` (dry run; it should plan 0 raw rows and the missing feature rows), then `--apply`, then `--verify`, then `run_pipeline` for the current hour, then the graph dry run. Original plan: the data refresh (`fill_gaps --apply`, then `run_pipeline`), then an online `graph --dry-run` to verify alert, report, ledger and drift on fresh data, then (separately approved) one live graph run.
 - Afterwards: add the sample execution logs and record the verification here.
+
+### Day 20: Training pipeline hardening (2026-12-13)
+
+Status: **Completed.** No retraining, no registration and no change to any model or champion. A live registration (and so `verify_registration` against Hopsworks) has not been exercised; it needs approval, and today nothing qualifies for registration.
+
+Objectives:
+- Reproducible training.
+- Validated training data.
+- Missing values and feature compatibility.
+- A leak-free time split.
+- Evaluation against the naive baseline.
+- Champion rules preserved.
+- Registry uploads verified.
+- Model versions and metrics recorded.
+
+Implementation details (full explanation: `docs/training_pipeline.md`). Every change is in the existing scripts; there is no new training module.
+- **`src/training/data.py`:**
+  - `drop_placeholder_rows`: placeholder hours (all 7 `<core>_imputed` true) and rows whose 24 h target is a placeholder are dropped, and the count is reported.
+  - `validate_training_frame` raises `TrainingDataError` listing every problem:
+    - missing feature or target columns;
+    - NaN or infinite values;
+    - a non-UTC index, duplicate or unsorted timestamps;
+    - fewer than 1,000 rows.
+
+    It also reports the longest gap and gaps over 6 h.
+  - `load_training_data` applies both (`return_report=True` returns the report).
+  - `check_time_split` raises on an empty part, overlapping periods, or a training target at or after the start of validation. `time_split` always calls it.
+  - `training_manifest` and `frame_hash` record rows, ranges, SHA-256 hashes of the data, library versions and `SEED = 42`.
+  - These apply to all four trainers, because they share these functions.
+- **`src/training/select_best.py`** (selection rule unchanged):
+  - a candidate model file whose `n_features_in_` differs from the current feature count is skipped with a warning;
+  - `missing_features` names a champion's missing features in the reason;
+  - `verify_registration` reads the registry back after each registration (newest version = the new one, and predictions on 48 validation rows equal the candidate's). A failure prints `[ERROR]` and is shown in the report;
+  - the bundle `info` carries the manifest;
+  - `write_decisions` adds "Beats naive" and "Verified" columns, the data line, and a `.json` copy;
+  - new option `--report PATH`.
+- **`src/training/train_classical.py`:** uses `SEED` from `data.py`, validates through `load_training_data`, and writes `models/training_manifest.json` plus a reproducibility line in `docs/training_results.md` (only when training runs).
+
+Files created:
+- `docs/training_pipeline.md`
+
+Files modified:
+- `src/training/data.py`, `src/training/select_best.py`, `src/training/train_classical.py`
+- `src/training/training_test.py`, `src/training/registry_test.py`
+- `CLAUDE.md`, `docs/progress.md`
+
+Commands executed:
+- `python -m src.training.training_test` and `python -m src.training.registry_test`
+- The full offline suite (12 modules).
+- `load_training_data(offline=True, return_report=True)` plus `time_split` on the real cache.
+- `python -m src.training.select_best --offline --dry-run --report <scratchpad>/registry_decisions_day20.md`. It reads the Hopsworks registry and registers nothing. `docs/registry_decisions.md` was not touched.
+
+Test results (actual output):
+- **`training_test`, 5 new check groups:**
+  - a clean frame passes; missing column + NaN + inf are reported together; duplicate, unsorted, non-UTC and too-short frames are refused; a 10-hour hole is reported as an 11 h gap;
+  - placeholders: 1 placeholder hour gives 2 rows dropped (the hour itself and the row whose target it is); a one-metric imputation is kept; text flags are parsed;
+  - leakage: a 10-hour gap (less than 24 h), an overlap and an empty part are all refused;
+  - the manifest is identical for the same data, and a 1e-9 change alters the hash;
+  - seeded models: identical trees, and predictions within 1e-12.
+- **`registry_test`, 3 new check groups:**
+  - registration verified; wrong version and different model detected; a lossy registry → `verified=False` with "VERIFICATION FAILED"; an unreadable registry → "could not be read back"; dry run → `None`;
+  - a champion with a missing feature is named (`old_feature`) and replaced, as the rule says;
+  - the report has the new columns, the data line and the JSON copy.
+- **Full offline suite: all 12 modules pass.**
+- **Real data:** "Training data: 17697 rows (2024-12-05 00:00:00+00:00 -> 2026-12-12 08:00:00+00:00), 0 placeholder row(s) dropped, longest gap 1 h." Split: 14,133 training rows to 2026-07-16 20:00, 3,540 validation rows from 2026-07-17.
+- **Dry-run selection against the Hopsworks registry:**
+  - all 8 candidates have exactly the RMSE of their v1 champions on the same data (aqi 25.460, temp 1.411, precip 0.698, rain_prob 0.253, humidity 7.258, uv_index 0.484, wind_speed 0.734, wind_dir 69.911);
+  - all 8 beat naive; every action "kept current champion";
+  - this read-only check confirms that the downloaded champions are the same models as the local candidate files;
+  - data hash `1701e944c2ee4804`, scikit-learn 1.9.1.
+
+Issues encountered and fixes applied (for the report):
+- **Random Forest predictions differed between two identical fits** by up to 3.3e-16. Diagnosis: the fitted trees are identical; `n_jobs=-1` sums the tree outputs in a varying order. The test now checks the trees exactly and the predictions to 1e-12.
+- **An indentation error** introduced in `train_classical.py` while adding the manifest write was caught by `training_test` and fixed.
+- **A pandas FutureWarning** (downcasting in `fillna`) was replaced by `reindex(..., fill_value=False)`.
+
+Remaining tasks:
+- The first live `select_best` registration should be watched for its "Verified" column.
+- SARIMAX and the LSTM get the validation and leakage checks through the shared functions, but do not write a manifest; they are comparison models only and are never registered.
+- Day 21 (automated retraining) must keep retraining disabled until approved.
 
 ---
 

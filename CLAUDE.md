@@ -45,8 +45,8 @@ The full objectives and deliverables for every day are in **`docs/progress.md`, 
 | 17 | Drift monitoring reliability (time windows, live-only counts, `drift_log` fix) | Completed (live `drift_log` upload verified) |
 | 18 | LangGraph implementation (`src/agents/graph.py`, `state.py`) | Completed |
 | 19 | Complete agent integration | Completed (fresh-data dry run verified) |
-| 20 | Training pipeline hardening (improve the existing `src/training/` scripts; no duplicates) | **Next** |
-| 21 | Automated retraining (stays disabled until approved) | Planned |
+| 20 | Training pipeline hardening (improve the existing `src/training/` scripts; no duplicates) | Completed (live registration not exercised) |
+| 21 | Automated retraining (stays disabled until approved) | **Next** |
 | 22 | Hourly GitHub Actions workflow (`fill_gaps` → `run_pipeline` → `run_forecast` → graph) | Planned |
 | 23 | CI/CD, pinned dependencies, clean-install check | Planned |
 | 24 | Reusable inference layer | Planned |
@@ -150,9 +150,18 @@ There is no linter or CI yet (Day 23).
 - `training/data.py`:
   - adds `<metric>_lag_24h` by time shift, not by row count;
   - `feature_columns()` excludes month, day of week, and the `ow_*` and `aqicn_*` columns;
-  - `time_split` is 80/20 with a 24h gap.
+  - `time_split` is 80/20 with a 24h gap. Since Day 20 it calls `check_time_split`, which raises `TrainingDataError` on leakage or an empty part;
+  - `load_training_data` (Day 20) drops placeholder hours (all 7 `<core>_imputed` true) and rows whose 24 h target is one, then runs `validate_training_frame` (columns, NaN/inf, UTC, sorted, unique, ≥ 1000 rows). Pass `return_report=True` to get the report;
+  - `training_manifest(train, val, cols)` records rows, ranges, data SHA-256, library versions and seed 42 (`SEED`). Details: `docs/training_pipeline.md`.
 - Models predict the **24h change**: forecast = current value + predicted change. `rain_prob` uses a classifier. `wind_dir` is predicted as sin and cos, then turned back into degrees.
 - `select_best.py`: the best of Ridge and RF per metric is registered as `agentweather_<metric>`, but only if it beats the current champion when both are re-scored on the same validation data. The champion is always the newest version. `registry.py` has a Hopsworks backend and a local one.
+  - Day 20 (rule unchanged):
+    - candidates trained on a different number of features are skipped;
+    - a champion missing features is named in the reason;
+    - `verify_registration` reads back each new version (version and predictions);
+    - every bundle stores `info["manifest"]`;
+    - `--report PATH` writes the table (with "Beats naive" and "Verified") plus a `.json` copy.
+  - Use `--dry-run --report <scratch path>` to avoid overwriting `docs/registry_decisions.md`.
 - `forecast/forecast.py`, `run_forecast.py`: champion predictions, with a `naive_fallback` ("same as now") when a champion is missing, broken or not better than naive, or when an input is NaN. Rows go to `forecast_ledger`.
   - `run_forecast` writes without duplicate or age checks. The graph's `record_forecast` node is the safe writer, using `ledger.validate_ledger_rows`, `plan_ledger_write` and `existing_ledger_keys`. Do not run both for the same hour.
 - **The "next 24 hours" curve (Day 16):** always build it with `forecast.future_curve(features, champions, now)`, never with `make_forecast(n_origins=24)`.

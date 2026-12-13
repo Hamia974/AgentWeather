@@ -9,6 +9,7 @@ Run:  python -m src.training.train_classical
       python -m src.training.train_classical --offline   (use cached data)
 """
 import argparse
+import json
 from pathlib import Path
 
 import joblib
@@ -18,7 +19,7 @@ from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from src.training.data import feature_columns, load_training_data, time_split
+from src.training.data import SEED, feature_columns, load_training_data, time_split, training_manifest
 from src.training.scoring import (
     SIMPLE_METRICS, clip_predictions, save_predictions, score_all, write_results,
 )
@@ -35,7 +36,7 @@ def make_regressor(kind):
     if kind == "ridge":
         return make_pipeline(StandardScaler(), Ridge(alpha=1.0))
     return RandomForestRegressor(
-        n_estimators=200, max_depth=12, min_samples_leaf=5, n_jobs=-1, random_state=42
+        n_estimators=200, max_depth=12, min_samples_leaf=5, n_jobs=-1, random_state=SEED
     )
 
 
@@ -43,7 +44,7 @@ def make_classifier(kind):
     if kind == "ridge":  # logistic regression is the linear model for classes
         return make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000))
     return RandomForestClassifier(
-        n_estimators=200, max_depth=12, min_samples_leaf=5, n_jobs=-1, random_state=42
+        n_estimators=200, max_depth=12, min_samples_leaf=5, n_jobs=-1, random_state=SEED
     )
 
 
@@ -75,10 +76,11 @@ def predict_frame(kind, train, X_train, X_val):
 
 
 def main(offline=False):
-    data = load_training_data(offline)
-    train, val = time_split(data)
+    data, data_report = load_training_data(offline, return_report=True)  # validated (Day 20)
+    train, val = time_split(data)                                        # checked for leakage
     cols = feature_columns()
     X_train, X_val = train[cols], val[cols]
+    manifest = training_manifest(train, val, cols, extra={"placeholder_rows_dropped": data_report["placeholder_rows_dropped"]})
 
     info = (
         f"Training rows: {len(train)} ({train.index.min():%Y-%m-%d} to {train.index.max():%Y-%m-%d}). "
@@ -96,6 +98,7 @@ def main(offline=False):
             joblib.dump(model, MODELS_DIR / f"{kind}_{name}.joblib")
         if kind == "random_forest":
             forest = models
+    (MODELS_DIR / "training_manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
 
     results = {}
     for name, pred in predictions.items():
@@ -105,6 +108,9 @@ def main(offline=False):
     top = sorted(zip(cols, forest["aqi"].feature_importances_), key=lambda x: -x[1])[:10]
     extra = ["", "## Random Forest: top 10 features for the AQI change", ""]
     extra += [f"- {name}: {value:.3f}" for name, value in top]
+    extra += ["", f"Reproducibility: seed {manifest['seed']}, training data hash `{manifest['train_sha256'][:16]}`, "
+                  f"scikit-learn {manifest['scikit_learn']}, pandas {manifest['pandas']}, numpy {manifest['numpy']}. "
+                  f"Full manifest: models/training_manifest.json."]
     write_results(results, "docs/training_results.md", "Day 7 results: naive baseline vs classical ML", info, extra)
 
 
