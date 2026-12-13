@@ -17,7 +17,8 @@ Built so far (Days 2–18):
 - SHAP and LIME explanations;
 - three standalone agents (Alert, Weather Report, Drift);
 - data recovery (`fill_gaps.py`), a future-only forecast curve, and reliable drift monitoring (Days 15–17);
-- LangGraph orchestration of the three agents (Day 18).
+- LangGraph orchestration of the three agents (Day 18), the ledger node (Day 19), training hardening (Day 20);
+- a controlled retraining controller, disabled by default (Day 21).
 
 Not built yet:
 - GitHub Actions workflows (`.github/workflows/` is empty);
@@ -46,8 +47,8 @@ The full objectives and deliverables for every day are in **`docs/progress.md`, 
 | 18 | LangGraph implementation (`src/agents/graph.py`, `state.py`) | Completed |
 | 19 | Complete agent integration | Completed (fresh-data dry run verified) |
 | 20 | Training pipeline hardening (improve the existing `src/training/` scripts; no duplicates) | Completed (live registration not exercised) |
-| 21 | Automated retraining (stays disabled until approved) | **Next** |
-| 22 | Hourly GitHub Actions workflow (`fill_gaps` → `run_pipeline` → `run_forecast` → graph) | Planned |
+| 21 | Automated retraining (`src/training/retrain.py`) | Completed (disabled; live training and registration not exercised) |
+| 22 | Hourly GitHub Actions workflow (`fill_gaps` → `run_pipeline` → `run_forecast` → graph) | **Next** |
 | 23 | CI/CD, pinned dependencies, clean-install check | Planned |
 | 24 | Reusable inference layer | Planned |
 | 25 | Streamlit dashboard foundation | Planned |
@@ -101,6 +102,7 @@ Feature pipeline:
 Training. Most scripts accept `--offline`, which uses `data/features_cache.csv`:
 - `python -m src.training.train_classical`, `train_sarimax` and `train_lstm`
 - `python -m src.training.select_best --offline --dry-run`. Add `--local` to use the local registry.
+- Retraining controller (Day 21), plan only by default: `python -m src.training.retrain`. Add `--trigger manual` for an owner-started run, `--execute` to train candidates into `models/candidates/<run_id>/` and compare them (nothing registered), and `--execute --register` to register winners (**needs approval**). `--offline`, `--local` and `--min-gain` are also accepted. The drift trigger also needs `RETRAIN_ENABLED=true`, which is **not set**.
 
 Forecast:
 - `python -m src.forecast.run_forecast --dry-run`
@@ -116,7 +118,7 @@ Explainability: `python -m src.explain.explain --offline`
 
 **Offline tests.** These are print-and-assert scripts, not pytest. They make no API or Hopsworks calls and write only to temporary folders. Run each with `python -m <module>`:
 - `src.features.pipeline_test`, `src.features.targets_test`, `src.features.fill_gaps_test`
-- `src.training.training_test`, `src.training.lstm_test`, `src.training.registry_test`
+- `src.training.training_test`, `src.training.lstm_test`, `src.training.registry_test`, `src.training.retrain_test`
 - `src.forecast.forecast_test`, `src.explain.explain_test`
 - `src.agents.alert_test`, `src.agents.report_test`, `src.agents.drift_test`, `src.agents.graph_test`
 
@@ -162,6 +164,11 @@ There is no linter or CI yet (Day 23).
     - every bundle stores `info["manifest"]`;
     - `--report PATH` writes the table (with "Beats naive" and "Verified") plus a `.json` copy.
   - Use `--dry-run --report <scratch path>` to avoid overwriting `docs/registry_decisions.md`.
+- `retrain.py` (Day 21; details: `docs/retraining.md`) has five stages: gather → check → train → compare → record.
+  - `check_eligibility` (a pure function): switch + fresh drift request (drift trigger only), 24 h run cooldown (an unknown history blocks), valid training data, readable champions, ≥ 168 genuine live hours after the champions' data (required for drift, advisory for manual).
+  - It trains into `models/candidates/<run_id>/` (never `models/`) and compares with `select_best.run` (rule unchanged).
+  - Records go to `logs/retrain_log.jsonl`; only `--register` uploads to the `retrain_log` table.
+  - Use `--min-gain 0.001` when registering: RF retrains can differ from the champion by float noise.
 - `forecast/forecast.py`, `run_forecast.py`: champion predictions, with a `naive_fallback` ("same as now") when a champion is missing, broken or not better than naive, or when an input is NaN. Rows go to `forecast_ledger`.
   - `run_forecast` writes without duplicate or age checks. The graph's `record_forecast` node is the safe writer, using `ledger.validate_ledger_rows`, `plan_ledger_write` and `existing_ledger_keys`. Do not run both for the same hour.
 - **The "next 24 hours" curve (Day 16):** always build it with `forecast.future_curve(features, champions, now)`, never with `make_forecast(n_origins=24)`.
@@ -208,7 +215,7 @@ The three agents still work as standalone scripts. Since Day 18 they also run as
   - event time `timestamp`;
   - offline only.
 - `forecast_ledger` v1 has primary key `["city", "origin_key", "metric"]`.
-- Agent feature groups (v1, created on first insert through `agents/storage.py`): `alerts`, `weather_reports`, `drift_log`, `agent_call_log`, `agent_failure_log`, `agent_decision_log`.
+- Agent feature groups (v1, created on first insert through `agents/storage.py`): `alerts`, `weather_reports`, `drift_log`, `agent_call_log`, `agent_failure_log`, `agent_decision_log`, and `retrain_log` (Day 21; only a `retrain --register` run writes it; it does not exist yet).
 - Use `time_travel_format="HUDI"`. Direct DELTA writes from a local machine fail ("RPC listener disconnected"). HUDI writes go through a Hopsworks cloud job, so inserts are slow.
 - **Inserts upsert on the primary key**: an insert overwrites any existing row with the same key.
 - Reading a whole table is slow (minutes for about 17.5k rows). Use `feature_store.read_window(name, start, end, columns)` or `existing_hours(...)`.

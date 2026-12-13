@@ -27,11 +27,12 @@ def make_bundle(metric, model_type, estimators, feature_columns, info=None):
     }
 
 
-def load_candidate(kind, metric, feature_columns):
-    """Build a bundle from the files saved by train_classical.py (None if a file is missing)."""
+def load_candidate(kind, metric, feature_columns, models_dir=None):
+    """Build a bundle from the files saved by train_classical.py (None if a file is missing).
+    models_dir: where the files are (default models/; Day 21 retraining uses models/candidates/<run>)."""
     estimators = {}
     for key in ESTIMATOR_KEYS[metric]:
-        path = MODELS_DIR / f"{kind}_{key}.joblib"
+        path = Path(models_dir or MODELS_DIR) / f"{kind}_{key}.joblib"
         if not path.exists():
             return None
         estimators[key] = joblib.load(path)

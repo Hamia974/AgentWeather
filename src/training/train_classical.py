@@ -75,8 +75,16 @@ def predict_frame(kind, train, X_train, X_val):
     return clip_predictions(pd.DataFrame(pred, index=X_val.index)), models
 
 
-def main(offline=False):
-    data, data_report = load_training_data(offline, return_report=True)  # validated (Day 20)
+def main(offline=False, models_dir=MODELS_DIR, results_path="docs/training_results.md", save_preds=True, data=None):
+    """Trains Ridge and Random Forest for every metric and saves the model files in models_dir.
+    Day 21: the retraining controller passes models_dir=models/candidates/<run_id>, a results path
+    inside that folder, save_preds=False and the already-loaded (data, report), so a retraining run
+    never overwrites models/, docs/training_results.md or data/predictions/.
+    Returns {"manifest", "results", "models_dir"}."""
+    if data is None:
+        data, data_report = load_training_data(offline, return_report=True)  # validated (Day 20)
+    else:
+        data, data_report = data
     train, val = time_split(data)                                        # checked for leakage
     cols = feature_columns()
     X_train, X_val = train[cols], val[cols]
@@ -90,19 +98,21 @@ def main(offline=False):
     print(info)
 
     predictions = {"naive": naive_frame(X_val)}
-    MODELS_DIR.mkdir(exist_ok=True)
+    models_dir = Path(models_dir)
+    models_dir.mkdir(parents=True, exist_ok=True)
     forest = {}
     for kind in ("ridge", "random_forest"):
         predictions[kind], models = predict_frame(kind, train, X_train, X_val)
         for name, model in models.items():
-            joblib.dump(model, MODELS_DIR / f"{kind}_{name}.joblib")
+            joblib.dump(model, models_dir / f"{kind}_{name}.joblib")
         if kind == "random_forest":
             forest = models
-    (MODELS_DIR / "training_manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+    (models_dir / "training_manifest.json").write_text(json.dumps(manifest, indent=1), encoding="utf-8")
 
     results = {}
     for name, pred in predictions.items():
-        save_predictions(name, pred)
+        if save_preds:
+            save_predictions(name, pred)
         results[name] = score_all(val, pred)
 
     top = sorted(zip(cols, forest["aqi"].feature_importances_), key=lambda x: -x[1])[:10]
@@ -110,8 +120,9 @@ def main(offline=False):
     extra += [f"- {name}: {value:.3f}" for name, value in top]
     extra += ["", f"Reproducibility: seed {manifest['seed']}, training data hash `{manifest['train_sha256'][:16]}`, "
                   f"scikit-learn {manifest['scikit_learn']}, pandas {manifest['pandas']}, numpy {manifest['numpy']}. "
-                  f"Full manifest: models/training_manifest.json."]
-    write_results(results, "docs/training_results.md", "Day 7 results: naive baseline vs classical ML", info, extra)
+                  f"Full manifest: {(models_dir / 'training_manifest.json').as_posix()}."]
+    write_results(results, results_path, "Day 7 results: naive baseline vs classical ML", info, extra)
+    return {"manifest": manifest, "results": results, "models_dir": str(models_dir)}
 
 
 if __name__ == "__main__":

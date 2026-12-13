@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-13. Current position: **Day 20 completed (no live registration run). Next: Day 21.**
+Last updated: 2026-12-13. Current position: **Day 21 completed (retraining stays disabled; no live training or registration run). Next: Day 22.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -38,7 +38,7 @@ Commit dates come from `git log`. Days 2–14 are development days, not calendar
 | 18 | LangGraph implementation | Completed | 2026-12-13 |
 | 19 | Complete agent integration | Completed | 2026-12-13 |
 | 20 | Training pipeline hardening | Completed | 2026-12-13 |
-| 21 | Automated retraining | Planned | |
+| 21 | Automated retraining | Completed (disabled until approved) | 2026-12-13 (uncommitted) |
 | 22 | Hourly GitHub Actions workflow | Planned | |
 | 23 | CI/CD and automated quality checks | Planned | |
 | 24 | Reusable inference layer | Planned | |
@@ -194,7 +194,7 @@ Objectives:
 Deliverables: verified training pipeline, reproducible training commands, model evaluation reports, registry upload verification, training tests. Do not replace a champion unless the candidate passes the existing validation criteria.
 
 #### Day 21: Automated retraining
-Status: **Planned.**
+Status: **Completed** (2026-12-13). The controller exists and is tested. Automatic retraining is **disabled** (`RETRAIN_ENABLED` is not set), as required.
 Objectives:
 1. Connect the Drift Agent's retraining decisions to training execution.
 2. Implement a controlled retraining workflow.
@@ -986,6 +986,104 @@ Remaining tasks:
 - The first live `select_best` registration should be watched for its "Verified" column.
 - SARIMAX and the LSTM get the validation and leakage checks through the shared functions, but do not write a manifest; they are comparison models only and are never registered.
 - Day 21 (automated retraining) must keep retraining disabled until approved.
+
+### Day 21: Automated retraining (2026-12-13)
+
+Status: **Completed.** Automatic retraining is **disabled** (the switch `RETRAIN_ENABLED` is not set), as the roadmap requires. No production model was trained, registered or changed. The live paths (training on Hopsworks data with `--execute`, registration with `--register`, the `retrain_log` upload) have not been exercised; each needs approval.
+
+Objectives:
+- Connect the Drift Agent's retraining decisions to training execution.
+- A controlled retraining workflow.
+- Data sufficiency checks.
+- Run training when eligible.
+- Compare candidates against the existing champions.
+- Register only qualifying models.
+- Record model versions and decisions.
+
+Implementation details (full explanation: `docs/retraining.md`):
+- **New `src/training/retrain.py`**, the retraining controller. It reuses `train_classical` and `select_best`; it does not copy their logic. The run has five stages:
+  1. **gather:**
+     - the newest drift retrain request (`drift_agent.read_last_retrain_request`);
+     - earlier retraining runs (`logs/retrain_log.jsonl` + the Hopsworks table `retrain_log`);
+     - the champions;
+     - the validated training data;
+     - the genuine live hours since the champions' data ended (`drift_agent.read_live_hours`);
+  2. **check:** `check_eligibility` is a pure function and lists every check with ok/required/detail:
+     - `enabled`: the switch `RETRAIN_ENABLED=true` (drift trigger only);
+     - `drift_request`: a request from the last 24 h that no earlier run handled (drift trigger only);
+     - `cooldown`: at most one training run per 24 h; an unreadable history blocks;
+     - `training_data`: `load_training_data` validation (Day 20);
+     - `champions`: the registry is readable;
+     - `new_live_data`: ≥ 168 genuine live hours after the champions' data. It is required for the drift trigger and advisory for a manual run by the owner;
+  3. **train:** `train_classical.main` into `models/candidates/<run_id>/`, so `models/`, `docs/training_results.md` and `data/predictions/` are never overwritten;
+  4. **compare:** `select_best.run` on the same validation data, with the **unchanged rule**. It is a dry run unless `--register`; registration includes `verify_registration`;
+  5. **record:** one record per run (checks, decisions, versions, manifest, status, error) goes to `logs/retrain_log.jsonl` and `<run folder>/retrain_record.json`. Only a `--register` run uploads it to the Hopsworks table `retrain_log` (v1, created on first insert), and an upload failure is recorded, not hidden.
+- **Modes:**
+  - `plan` (default): checks only;
+  - `train` (`--execute`): trains and compares, registers nothing;
+  - `register` (`--execute --register`): needs approval.
+- **Triggers:**
+  - `drift` (default): needs the switch, a fresh request and enough live data;
+  - `manual`: the owner starts the run.
+- **Statuses:** `not_eligible`, `eligible_plan_only`, `candidates_compared`, `registered`, `no_improvement`, `verification_failed`, `failed`. The exit code is 1 for `failed` and `verification_failed`. `GITHUB_OUTPUT` gets `retrain_status=...` for Day 22.
+- **Failure handling:** any exception stops the run at its stage (recorded as `stage` and `error`), and nothing is registered after it.
+- **Small, backward-compatible options on existing scripts** (defaults keep the old behaviour):
+  - `champions.load_candidate(..., models_dir=None)`;
+  - `train_classical.main(..., models_dir, results_path, save_preds, data)`, which now returns `{manifest, results, models_dir}`;
+  - `select_best.run(..., models_dir, data, registry)`.
+
+Files created:
+- `src/training/retrain.py`, `src/training/retrain_test.py`, `docs/retraining.md`
+
+Files modified:
+- `src/training/champions.py`, `src/training/train_classical.py`, `src/training/select_best.py`
+- `CLAUDE.md`, `docs/progress.md`
+
+Commands executed:
+- `python -m src.training.retrain_test`
+- The full offline suite (13 modules).
+- `python -m src.training.retrain` (plan mode, drift trigger). It reads Hopsworks and writes nothing there. It appended one record to `logs/retrain_log.jsonl`.
+- A read-only check that the Hopsworks table `retrain_log` does not exist (see Issues).
+
+Test results (actual output):
+- **`retrain_test`, 15 check groups, all passed:**
+  - the switch is off by default;
+  - drift-trigger eligibility: switch off, no or unknown or stale or already-handled request, cooldown, unknown history, bad data, unreadable champions, too little or unknown live data;
+  - manual trigger: no request or switch needed, the live-data warning does not block, the safety checks still block;
+  - helpers: champions' data end from a Day 20 manifest and from the older text range; last training run ignores plan runs and runs that failed before training;
+  - with fake services:
+    - the default run trains nothing;
+    - an eligible plan run trains nothing;
+    - train mode compares without registering or uploading;
+    - register mode registers and uploads the record;
+    - `no_improvement`; `verification_failed`;
+    - bad data or champions block training;
+    - a training error stops before comparing and is recorded;
+    - an upload failure is kept in the local record;
+    - the cooldown applies from history;
+  - **real `train_classical` + `select_best`** on synthetic data with a temporary local registry: all 8 metrics registered and verified into an empty registry; the run folder holds the models, manifest, results and decisions; a same-data rerun gives equal scores, and with `--min-gain 0.001` every champion is kept.
+- **Full offline suite: all 13 modules pass.** None of them logs in to Hopsworks.
+- **Plan run on real data** (output): "Retraining run 202612130917-22518e | trigger drift | mode plan":
+  - `[FAIL] enabled`: automatic retraining is disabled;
+  - `[FAIL] drift_request`: the newest request (2026-12-06 12:14) is older than 24 h;
+  - `[ok] cooldown`: no earlier training run;
+  - `[ok] training_data`: 17,697 rows, 0 placeholders, longest gap 1 h;
+  - `[ok] champions`: their data ends 2026-12-03 23:00;
+  - `[FAIL] new_live_data`: 2 genuine live hours since then (need 168);
+  - Status: `not_eligible`. `models/` is unchanged (files dated 2026-12-04), and `models/candidates/` was not created.
+
+Issues encountered and fixes applied (for the report):
+- **The first test run reached Hopsworks.** The synthetic-data test services inherited the real `upload`. The insert was refused before any data was sent ("Provided event_time feature timestamp doesn't exist"), and a read-only check confirmed that the table `retrain_log` was not created. Fixes:
+  - the test services now override `upload`, `read_request` and `read_history`, and the suite reports 0 Hopsworks logins for every module;
+  - the record row now has the `timestamp` event-time column that `write_fg` needs.
+- **A retrained Random Forest can "beat" an identical champion by floating-point noise.** It is the same effect as the Day 20 issue (`n_jobs=-1` sums in a varying order). On the same data, `uv_index` was registered as v2 in the temporary test registry with an RMSE equal to 1e-16. The selection rule was **not** changed (as instructed); the existing `--min-gain` option prevents this (0.001 kept every champion). Recommendation for the owner: use `--min-gain 0.001` or more for retraining runs.
+- **A wrong test expectation:** a request newer than the last run only fails the cooldown. The test was corrected.
+
+Remaining tasks (each needs approval):
+- A first `--trigger manual --execute` run on Hopsworks data. It trains into `models/candidates/` (about the cost of `train_classical`), registers nothing, and writes only local files.
+- A `--register` run. It changes production champions only where a candidate is strictly better (plus `--min-gain`), and it creates the Hopsworks table `retrain_log`.
+- Enabling automatic retraining (`RETRAIN_ENABLED=true`) once ≥ 168 genuine live hours exist after the champions' data (2 today). The hourly workflow (Day 22) supplies those hours.
+- Day 22 can call `retrain` after the drift step. It stays disabled without the switch.
 
 ---
 

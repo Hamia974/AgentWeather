@@ -133,15 +133,21 @@ def write_decisions(rows, info, path="docs/registry_decisions.md", manifest=None
     print("\n".join(lines))
 
 
-def run(offline=False, local=False, min_gain=0.0, dry_run=False, report="docs/registry_decisions.md"):
+def run(offline=False, local=False, min_gain=0.0, dry_run=False, report="docs/registry_decisions.md",
+        models_dir=None, data=None, registry=None):
+    """Day 21 options (defaults keep the old behaviour): models_dir = where the candidate files are,
+    data = an already-loaded (frame, report), registry = a registry object (tests pass a LocalRegistry)."""
     from src.training.train_classical import naive_frame  # imported here to keep this module light
 
-    data, data_report = load_training_data(offline, return_report=True)
+    if data is None:
+        data, data_report = load_training_data(offline, return_report=True)
+    else:
+        data, data_report = data
     train, val = time_split(data)  # raises on leakage
     cols = feature_columns()
     manifest = training_manifest(train, val, cols, extra={"placeholder_rows_dropped": data_report["placeholder_rows_dropped"]})
     naive = score_all(val, naive_frame(val[cols]))
-    registry = get_registry(local)
+    registry = registry if registry is not None else get_registry(local)
 
     train_range = f"{train.index.min():%Y-%m-%d} to {train.index.max():%Y-%m-%d}"
     val_range = f"{val.index.min():%Y-%m-%d} to {val.index.max():%Y-%m-%d}"
@@ -151,7 +157,7 @@ def run(offline=False, local=False, min_gain=0.0, dry_run=False, report="docs/re
     for metric in METRICS:
         scored = {}
         for kind in CANDIDATE_KINDS:
-            bundle = load_candidate(kind, metric, cols)
+            bundle = load_candidate(kind, metric, cols, models_dir)
             if bundle is not None:
                 # a model file trained on other features would fail inside predict: check by name first
                 fitted = getattr(next(iter(bundle["estimators"].values())), "n_features_in_", len(cols))
