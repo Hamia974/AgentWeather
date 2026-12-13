@@ -63,6 +63,7 @@ LIVE_WINDOW_HOURS, MIN_LIVE_HOURS = 168, 72
 SEASON_WINDOW_DAYS, MIN_BASELINE_ROWS = 30, 300
 MODEL_WINDOW_HOURS, MIN_RESOLVED, MIN_FORECAST_ORIGINS = 168, 24, 12
 MAX_FORECAST_DELAY_HOURS = 3  # a forecast created later than this after its origin was retro-computed
+FORECAST_HORIZON_HOURS = 24
 RETRAIN_DATA_FEATURES = 3
 RETRAIN_COOLDOWN_HOURS = 24
 DRIFT_LOG_BACKUP = "drift_log.jsonl"
@@ -191,7 +192,7 @@ def eligible_forecasts(ledger, now, window_hours=MODEL_WINDOW_HOURS):
     Returns (rows, counts of what was excluded and why)."""
     empty = pd.DataFrame(columns=["metric", "origin_time", "target_time", "forecast_value"])
     if ledger is None or len(ledger) == 0:
-        return empty, {"in_window": 0, "eligible": 0}
+        return empty, {"in_window": 0, "invalid": 0, "eligible": 0}
     ledger = ledger.copy()
     for col in ("origin_time", "target_time", "created_at"):
         if col in ledger:
@@ -205,10 +206,15 @@ def eligible_forecasts(ledger, now, window_hours=MODEL_WINDOW_HOURS):
         late = (ledger["created_at"] - ledger["origin_time"]) > pd.Timedelta(hours=MAX_FORECAST_DELAY_HOURS)
     else:
         late = none
-    keep = in_window & ~fallback & ~bootstrap & ~late
+    # Day 19: invalid or incomplete rows never test a model (missing/non-finite value, wrong horizon)
+    value = pd.to_numeric(ledger["forecast_value"], errors="coerce").to_numpy(float, na_value=np.nan)
+    invalid = pd.Series(~np.isfinite(value), index=ledger.index)
+    if "origin_time" in ledger:
+        invalid |= (ledger["target_time"] - ledger["origin_time"]) != pd.Timedelta(hours=FORECAST_HORIZON_HOURS)
+    keep = in_window & ~fallback & ~bootstrap & ~late & ~invalid
     counts = {"in_window": int(in_window.sum()), "naive_fallback": int((in_window & fallback).sum()),
               "bootstrap": int((in_window & bootstrap).sum()), "retro_computed": int((in_window & late).sum()),
-              "eligible": int(keep.sum())}
+              "invalid": int((in_window & invalid).sum()), "eligible": int(keep.sum())}
     return ledger[keep], counts
 
 

@@ -44,7 +44,7 @@ The full objectives and deliverables for every day are in **`docs/progress.md`, 
 | 16 | Forecast and agent correctness (`future_curve`, freshness, coverage) | Completed |
 | 17 | Drift monitoring reliability (time windows, live-only counts, `drift_log` fix) | Completed (live `drift_log` upload verified) |
 | 18 | LangGraph implementation (`src/agents/graph.py`, `state.py`) | Completed |
-| 19 | Complete agent integration | **Next** |
+| 19 | Complete agent integration | **In progress** (ledger node and tests done; fresh-data verification awaits approval) |
 | 20 | Training pipeline hardening (improve the existing `src/training/` scripts; no duplicates) | Planned |
 | 21 | Automated retraining (stays disabled until approved) | Planned |
 | 22 | Hourly GitHub Actions workflow (`fill_gaps` → `run_pipeline` → `run_forecast` → graph) | Planned |
@@ -110,7 +110,7 @@ Agents, each with `--dry-run`, plus `--no-llm` for templates only:
 - `python -m src.agents.alert_agent`
 - `python -m src.agents.report_agent --trigger auto`
 - `python -m src.agents.drift_agent`. The extra option `--threshold-scale 0.1` forces drift for a demo.
-- All three as one graph (Day 18): `python -m src.agents.graph --dry-run --no-llm`. It also takes `--offline`, `--local`, `--no-drift`, `--trigger auto|manual|daily|new_alert` (default `auto`) and `--mermaid`, which prints the diagram.
+- All three as one graph (Day 18): `python -m src.agents.graph --dry-run --no-llm`. It also takes `--offline`, `--local`, `--no-drift`, `--trigger auto|manual|daily|new_alert` (default `auto`), `--no-ledger` and `--mermaid`, which prints the diagram.
 
 Explainability: `python -m src.explain.explain --offline`
 
@@ -154,6 +154,7 @@ There is no linter or CI yet (Day 23).
 - Models predict the **24h change**: forecast = current value + predicted change. `rain_prob` uses a classifier. `wind_dir` is predicted as sin and cos, then turned back into degrees.
 - `select_best.py`: the best of Ridge and RF per metric is registered as `agentweather_<metric>`, but only if it beats the current champion when both are re-scored on the same validation data. The champion is always the newest version. `registry.py` has a Hopsworks backend and a local one.
 - `forecast/forecast.py`, `run_forecast.py`: champion predictions, with a `naive_fallback` ("same as now") when a champion is missing, broken or not better than naive, or when an input is NaN. Rows go to `forecast_ledger`.
+  - `run_forecast` writes without duplicate or age checks. The graph's `record_forecast` node is the safe writer, using `ledger.validate_ledger_rows`, `plan_ledger_write` and `existing_ledger_keys`. Do not run both for the same hour.
 - **The "next 24 hours" curve (Day 16):** always build it with `forecast.future_curve(features, champions, now)`, never with `make_forecast(n_origins=24)`.
   - Origins are chosen by time, (now − 24h, now], and only targets after now are kept.
   - It returns `(curve, status)`. Status `stale_data` means the newest row is more than 3 h old; `low_coverage` means fewer than 18 future hours.
@@ -164,7 +165,12 @@ There is no linter or CI yet (Day 23).
 
 The three agents still work as standalone scripts. Since Day 18 they also run as one LangGraph graph (details: `docs/agent_graph.md`):
 - `state.py`: `AgentState` (TypedDict). `steps` and `errors` accumulate through `operator.add`.
-- `graph.py`: the nodes `load_data → forecast → alert → plan_report → report → drift → finish`. They wrap the existing functions; do not duplicate agent logic in the graph.
+- `graph.py`: the nodes `load_data → forecast → record_forecast → alert → plan_report → report → drift → finish`. They wrap the existing functions; do not duplicate agent logic in the graph.
+  - `record_forecast` (Day 19) writes the newest origin's forecast (`make_forecast(n_origins=1)`, the same rows as `run_forecast`) through `ledger.plan_ledger_write`:
+    - it rejects future or stale (> 3 h) origins, horizons other than 24 h, unknown metrics, non-finite values and repeats within the batch;
+    - it skips every `(origin_key, metric)` already in the ledger;
+    - it writes nothing when the existing keys cannot be read (offline or on an error).
+    - Naive fallbacks are recorded, labelled. Model drift ignores them and invalid rows. `--no-ledger` disables the node.
   - Routing: a curve with status `stale_data` or `low_coverage` (or a failed forecast) skips alert and report and goes to drift. A failed alert skips the report.
   - `guarded()` turns a node exception into `state["errors"]` plus a `node_failed` decision.
   - One `AgentLogger` is flushed once in `finish`.

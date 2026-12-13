@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-13. Current position: **Day 18 completed. Next: Day 19.**
+Last updated: 2026-12-13. Current position: **Day 19 in progress: ledger node and offline tests done; fresh-data verification awaits approval.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -36,7 +36,7 @@ Commit dates come from `git log`. Days 2–14 are development days, not calendar
 | 16 | Forecast and agent correctness | Completed | 2026-12-11 |
 | 17 | Drift monitoring reliability | Completed | 2026-12-13 |
 | 18 | LangGraph implementation | Completed | 2026-12-13 |
-| 19 | Complete agent integration | Planned | |
+| 19 | Complete agent integration | In progress | 2026-12-13 |
 | 20 | Training pipeline hardening | Planned | |
 | 21 | Automated retraining | Planned | |
 | 22 | Hourly GitHub Actions workflow | Planned | |
@@ -164,7 +164,7 @@ Objectives:
 Deliverables: LangGraph dependencies, `src/agents/graph.py`, `src/agents/state.py`, graph tests, architecture documentation. Do not rewrite existing agent logic unnecessarily.
 
 #### Day 19: Complete agent integration
-Status: **Planned.**
+Status: **In progress** (2026-12-13). The Forecast Ledger node and offline tests are done; alert and report generation on fresh data still need the approved data refresh.
 Objectives:
 1. Integrate all agents into the graph.
 2. Define the execution order.
@@ -768,6 +768,99 @@ Remaining tasks:
 - An online dry run of the graph (`python -m src.agents.graph --dry-run --no-llm`) was not repeated. It reads the same Hopsworks data and would take the same stale-data path. Repeat it on Day 19 once fresh data exists.
 - `load_data` reads the whole `weather_features` table, because drift needs the training baseline. It is slow and can hit the cold-start timeout (Day 22).
 - The graph does not write Forecast Ledger rows yet. `run_forecast` still does that (Day 19).
+
+Commit: `ba0a1dc` "Day 18: LangGraph orchestration of alert, report and drift agents", pushed to `origin/main` on 2026-12-13. Local and remote were at the same commit afterwards.
+
+### Day 19: Complete agent integration (2026-12-13)
+
+Status: **In progress.** The Forecast Ledger node, its safety checks and the offline tests are done. The end-to-end verification on fresh data (alerts and report published from a usable curve) is **not done**: it needs the data refresh below, which writes to Hopsworks and has not been approved yet.
+
+Objectives worked on today:
+- A LangGraph node that writes Forecast Ledger rows, reusing the existing forecast and ledger code.
+- Only valid forecasts recorded, with correct origin and target times.
+- Duplicate protection.
+- Naive fallbacks and invalid rows excluded from model drift.
+- Offline tests.
+- Existing commands preserved.
+
+Implementation details:
+- **`src/forecast/ledger.py`** (new functions; `write_ledger` gained an optional `wait`):
+  - `validate_ledger_rows(rows, now)` rejects:
+    - `future_origin`;
+    - `stale_origin` (origin more than 3 h old: a retro-computed forecast);
+    - `bad_horizon` (target ≠ origin + 24 h);
+    - `unknown_metric`;
+    - `invalid_value` (missing or non-finite);
+    - `duplicate_in_batch`, judged among the valid rows only, so a valid copy of a broken row is kept.
+  - `plan_ledger_write(rows, now, existing_keys)` is a pure function. It validates, then drops every `(origin_key, metric)` already in the ledger. `existing_keys=None` (could not be checked) means nothing is written. It returns a report with `valid`, `rejected` by reason, `champion`, `naive_fallback`, `missing_metrics`, `already_in_ledger` and `to_write`.
+  - `existing_ledger_keys(origin_times)` reads only `origin_key` and `metric` for those origins, filtered on the Hopsworks side. It never creates the feature group.
+- **`src/agents/graph.py`: new node `record_forecast`**, between `forecast` and the curve routing.
+  - Its rows come from `forecast.make_forecast(features, champions, n_origins=1, run_id)`, exactly what `run_forecast` writes.
+  - It reads the ledger only when there are valid rows. It writes with `wait=True` and only in live mode.
+  - Offline it never writes.
+  - It logs `ledger_<status>`: `written`, `dry_run`, `duplicate`, `nothing_valid`, `not_checked` or `disabled`.
+  - Failures are contained, and alerts and reports still run.
+  - `--no-ledger` (or `record_ledger=False`) disables it. New `Services` fields: `ledger_forecast`, `read_ledger_keys`, `write_ledger`.
+- **`src/agents/state.py`:** new keys `record_ledger` and `ledger`.
+- **`src/agents/drift_agent.py`:** `eligible_forecasts` also excludes **invalid** rows (non-finite value, or a target that is not origin + 24 h) and reports an `invalid` count.
+- **Decision:** naive-fallback rows are still written to the ledger with their label, as `run_forecast` always did, so the ledger records what the system actually forecast. They are excluded from model drift. Champion and fallback rows are counted separately in the node's report.
+- **Unchanged:** `run_forecast` (CLI and behaviour), the standalone agents, the `forecast_ledger` schema and its primary key.
+
+Files modified:
+- `src/forecast/ledger.py`, `src/forecast/forecast_test.py`
+- `src/agents/graph.py`, `src/agents/graph_test.py`, `src/agents/state.py`
+- `src/agents/drift_agent.py`, `src/agents/drift_test.py`
+- `CLAUDE.md`, `docs/agent_graph.md`, `docs/progress.md`
+
+Commands executed:
+- Tests:
+  - `python -m src.forecast.forecast_test`
+  - `python -m src.agents.graph_test`
+  - `python -m src.agents.drift_test`
+  - the full offline suite (12 modules).
+- Offline dry runs:
+  - `python -m src.forecast.run_forecast --offline --local --dry-run`
+  - `python -m src.agents.graph --offline --local --dry-run --no-llm --trigger manual`
+- Read-only checks for the refresh plan:
+  - `python -m src.features.fill_gaps`, a dry run. Its regenerated `docs/gap_recovery_report.md` was copied to the session scratchpad, and the committed Day 15 report was restored with `git checkout`.
+  - `python -m src.features.fetch_data`
+
+Test results (actual output):
+- **`forecast_test`, new Day 19 section:**
+  - real `make_forecast` output validates (8 valid, 0 rejected);
+  - fallback rows are counted as such;
+  - each rejection reason is detected (`{"duplicate_in_batch": 4, "invalid_value": 2, "bad_horizon": 1, "unknown_metric": 1}`, 8 valid rows kept);
+  - a 3 h old origin is accepted and 3 h 1 min is `stale_origin`;
+  - existing keys are skipped (2 of 8), all existing → `duplicate`, unknown keys → `not_checked`, nothing written.
+- **`graph_test`: 11 check groups**, the earlier 10 now including `record_forecast`, plus a new one:
+  - successful write (8 rows: 7 champion, 1 fallback);
+  - dry run (no write, one key read);
+  - stale origin (no read, no write);
+  - partial duplicates (5 of 8 written);
+  - full duplicates (nothing written);
+  - failed key read and failed insert (contained; the report still produced);
+  - offline (`not_checked` live, `dry_run` with `duplicates_checked=False`);
+  - an invalid value (7 of 8 written);
+  - disabled.
+- **`drift_test`:** invalid ledger rows (a NaN value, a 14 h horizon) are excluded: `{"in_window": 7, ..., "invalid": 2, "eligible": 2}`.
+- **Full offline suite: all 12 modules pass.**
+- **`run_forecast` offline dry run:** "[OK] Dry run: 8 rows prepared, nothing written." Unchanged.
+- **Graph offline dry run** on the cached data: `load_data:17706 rows -> forecast:stale_data -> record_forecast:nothing_valid (0 written, 0 new) -> drift:no drift -> finish`. The 38.5 h old origin was correctly refused as a ledger row.
+- **`fill_gaps` dry run** (2026-12-13, window 2026-12-11 07:00 → 2026-12-13 06:00 UTC):
+  - 37 raw rows and 37 feature rows would be inserted (2026-12-11 18:00 → 2026-12-13 06:00);
+  - 0 live observations in the window, 0 placeholders, 0 hours Open-Meteo could not supply;
+  - recovered AQI 153–179, temperature 9.0–18.1 °C.
+- **`fetch_data`:** all three live sources answered for 2026-12-13 07:00 UTC (`aqicn_aqi` 94, `ow_temp` 14.99, `uv_index` 3.7).
+
+Issues encountered and fixes applied (for the report):
+- **A mask type error** in `validate_ledger_rows` (a numpy array has no `.to_numpy()`), found by `graph_test`. Fixed.
+- **Duplicates judged before validity.** The first duplicate rule discarded a valid second copy when the first copy was invalid; `forecast_test` found it. Fixed: duplicates are now judged among the valid rows only.
+- **A wrong test assertion:** it expected saved alerts from a curve without hazards. The assertion was corrected.
+- **`run_forecast` has no origin-age or duplicate check.** Live, it would write a 38 h old origin and upsert over existing keys. Left unchanged (preserved command), and documented: the graph node is the safe writer, and the two should not both run for the same hour (Day 22).
+
+Remaining tasks (Day 19):
+- **Needs approval:** the data refresh (`fill_gaps --apply`, then `run_pipeline`), then an online `graph --dry-run` to verify alert, report, ledger and drift on fresh data, then (separately approved) one live graph run.
+- Afterwards: add the sample execution logs and record the verification here.
 
 ---
 

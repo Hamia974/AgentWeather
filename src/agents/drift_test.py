@@ -96,18 +96,19 @@ print("[ok] data drift on live, observed hours only")
 # 6. eligible forecasts: no naive fallback, no bootstrap, no retro-computed rows, target in window
 t = lambda h: NOW + pd.Timedelta(hours=h)
 ledger = pd.DataFrame({
-    "metric":        ["aqi"] * 7,
-    "origin_time":   [t(-30), t(-30), t(-30), t(-40), t(-200), t(-10), t(-48)],
-    "target_time":   [t(-6),  t(-6),  t(-6),  t(-16), t(-176), t(14), t(-24)],
-    "created_at":    [t(-30), t(-30), t(-30), t(-39.5), t(-200), t(-10), t(-2)],
-    "model_type":    ["ridge", "naive_fallback", "ridge", "rf", "ridge", "ridge", "ridge"],
-    "run_id":        ["r1", "r1", "bootstrap-1", "r2", "r3", "r4", "r5"],
-    "forecast_value": 1.0,
+    "metric":        ["aqi"] * 9,
+    "origin_time":   [t(-30), t(-30), t(-30), t(-40), t(-200), t(-10), t(-48), t(-30), t(-20)],
+    "target_time":   [t(-6),  t(-6),  t(-6),  t(-16), t(-176), t(14), t(-24), t(-6), t(-6)],
+    "created_at":    [t(-30), t(-30), t(-30), t(-39.5), t(-200), t(-10), t(-2), t(-30), t(-20)],
+    "model_type":    ["ridge", "naive_fallback", "ridge", "rf", "ridge", "ridge", "ridge", "ridge", "ridge"],
+    "run_id":        ["r1", "r1", "bootstrap-1", "r2", "r3", "r4", "r5", "r6", "r7"],
+    "forecast_value": [1.0] * 7 + [np.nan, 1.0],
 })
 # rows: 0 ok | 1 fallback | 2 bootstrap | 3 ok | 4 target too old | 5 target in the future | 6 retro-computed
+#       7 missing value (invalid) | 8 14-hour horizon (invalid)
 eligible, counts = d.eligible_forecasts(ledger, NOW)
 assert sorted(eligible.index) == [0, 3]
-assert counts == {"in_window": 5, "naive_fallback": 1, "bootstrap": 1, "retro_computed": 1, "eligible": 2}
+assert counts == {"in_window": 7, "naive_fallback": 1, "bootstrap": 1, "retro_computed": 1, "invalid": 2, "eligible": 2}
 assert d.eligible_forecasts(None, NOW)[1]["eligible"] == 0
 print("[ok] eligible forecasts")
 

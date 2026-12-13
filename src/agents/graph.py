@@ -2,10 +2,15 @@
 
 One hourly run of the graph:
 
-    START -> load_data -> forecast --(curve usable)--> alert -> plan_report --(report needed)--> report -> drift -> finish -> END
-                 |            |                                     |                                    ^
-                 |            +--(stale data / low coverage)--------+------------(no report)-------------+
-                 +--(no data)--------------------------------------------------------------------------> finish
+    START -> load_data -> forecast -> record_forecast --(curve usable)--> alert -> plan_report --(report needed)--> report -> drift -> finish -> END
+                 |                            |                                         |                                    ^
+                 |                            +--(stale data / low coverage)------------+------------(no report)-------------+
+                 +--(no data)------------------------------------------------------------------------------------------> finish
+
+* record_forecast (Day 19) writes the newest origin's 24 h forecast to the Forecast Ledger, the same
+  rows run_forecast writes (forecast.make_forecast, n_origins=1), but only after
+  ledger.plan_ledger_write has validated them and removed every (origin, metric) key that is already
+  in the ledger. If the existing keys cannot be read, nothing is written.
 
 * The nodes WRAP the existing agent functions; they do not reimplement them:
   forecast.future_curve, alert_agent.curve_usable / run_alert_agent, report_agent.report_needed /
@@ -52,11 +57,14 @@ class Services:
     read_last_report_time: Callable  # () -> timestamp or None
     save_report: Callable            # (report) -> None
     run_drift: Callable              # (features, champions, now, logger, offline, dry_run) -> dict
+    ledger_forecast: Callable = None  # (features, champions, run_id) -> forecast rows of the newest origin
+    read_ledger_keys: Callable = None  # (origin_times) -> {(origin_key, metric)} already in the ledger
+    write_ledger: Callable = None      # (rows) -> None, waits for the Hopsworks insert job
 
     @classmethod
     def default(cls, local=False):
         from src.agents import alert_agent, drift_agent, report_agent
-        from src.forecast import forecast
+        from src.forecast import forecast, ledger
         from src.training.data import load_features_any, prepare_features
         from src.training.registry import get_registry
 
@@ -72,6 +80,10 @@ class Services:
             save_report=report_agent.save_report,
             run_drift=lambda features, champions, now, logger, offline, dry_run: drift_agent.run_drift_checks(
                 features, champions, now, logger, offline=offline, dry_run=dry_run),
+            ledger_forecast=lambda features, champions, run_id: forecast.make_forecast(
+                features, champions, n_origins=1, run_id=run_id),
+            read_ledger_keys=ledger.existing_ledger_keys,
+            write_ledger=lambda rows: ledger.write_ledger(rows, wait=True),
         )
 
 
@@ -136,6 +148,34 @@ def build_graph(services):
         return {"curve": curve, "curve_status": status,
                 "steps": [f"forecast:{'ok' if usable else status.get('reason')}"]}
 
+    @guarded("record_forecast", on_error={"ledger": {"status": "failed", "to_write": 0}})
+    def record_forecast(state):
+        from src.forecast.ledger import plan_ledger_write, validate_ledger_rows
+
+        if not state.get("record_ledger", True):
+            return {"ledger": {"status": "disabled"}, "steps": ["record_forecast:disabled"]}
+        logger, dry_run = state["logger"], state.get("dry_run", True)
+        rows = services.ledger_forecast(state["features"], state["champions"], state["run_id"])
+        valid, _ = validate_ledger_rows(rows, state["now"])
+        checked = True
+        if valid.empty:
+            existing = set()                         # nothing could be written anyway: no read needed
+        elif state.get("offline", False):
+            existing, checked = (set() if dry_run else None), False   # offline cannot check: never write
+        else:
+            existing = services.read_ledger_keys(sorted(set(valid["origin_time"])))
+        to_write, report = plan_ledger_write(rows, state["now"], existing)
+        report["duplicates_checked"] = checked
+        if dry_run and report["status"] == "ok":
+            report["status"] = "dry_run"
+        elif report["status"] == "ok":
+            services.write_ledger(to_write)
+            report["status"] = "written"
+        report["written"] = len(to_write) if report["status"] == "written" else 0
+        logger.log_decision("forecast_ledger", f"ledger_{report['status']}", report)
+        return {"ledger": report, "steps": [f"record_forecast:{report['status']} "
+                                            f"({report['written']} written, {report['to_write']} new)"]}
+
     @guarded("alert", on_error={"alerts": None, "new_alerts": []})
     def alert(state):
         dry_run = state.get("dry_run", True)
@@ -187,12 +227,13 @@ def build_graph(services):
         return {"steps": [f"finish:logged {counts}"]}
 
     graph = StateGraph(AgentState)
-    for name, node in [("load_data", load_data), ("forecast", forecast), ("alert", alert),
+    for name, node in [("load_data", load_data), ("forecast", forecast), ("record_forecast", record_forecast), ("alert", alert),
                        ("plan_report", plan_report), ("report", report), ("drift", drift), ("finish", finish)]:
         graph.add_node(name, node)
     graph.add_edge(START, "load_data")
     graph.add_conditional_edges("load_data", route_after_load, {"forecast": "forecast", "finish": "finish"})
-    graph.add_conditional_edges("forecast", route_after_forecast, {"alert": "alert", "drift": "drift", "finish": "finish"})
+    graph.add_edge("forecast", "record_forecast")
+    graph.add_conditional_edges("record_forecast", route_after_forecast, {"alert": "alert", "drift": "drift", "finish": "finish"})
     graph.add_conditional_edges("alert", route_after_alert, {"plan_report": "plan_report", "drift": "drift", "finish": "finish"})
     graph.add_conditional_edges("plan_report", route_after_plan, {"report": "report", "drift": "drift", "finish": "finish"})
     graph.add_conditional_edges("report", _monitoring_or_finish, {"drift": "drift", "finish": "finish"})
@@ -202,12 +243,13 @@ def build_graph(services):
 
 
 def run_graph(services=None, now=None, dry_run=True, use_llm=True, offline=False, trigger="auto",
-              run_drift=True, logger=None):
+              run_drift=True, logger=None, record_ledger=True):
     """Runs the graph once and returns the final state. dry_run defaults to True on purpose."""
     now = pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)
     run_id = now.strftime("%Y%m%d%H%M")
     state = {"run_id": run_id, "now": now, "dry_run": dry_run, "use_llm": use_llm, "offline": offline,
-             "trigger": trigger, "run_drift": run_drift, "logger": logger or AgentLogger(run_id),
+             "trigger": trigger, "run_drift": run_drift, "record_ledger": record_ledger,
+             "logger": logger or AgentLogger(run_id),
              "steps": [], "errors": []}
     return build_graph(services or Services.default()).invoke(state)
 
@@ -217,9 +259,9 @@ def mermaid():
     return build_graph(Services(*([None] * 9))).get_graph().draw_mermaid()
 
 
-def main(local=False, offline=False, dry_run=False, no_llm=False, trigger="auto", no_drift=False):
+def main(local=False, offline=False, dry_run=False, no_llm=False, trigger="auto", no_drift=False, no_ledger=False):
     final = run_graph(Services.default(local), dry_run=dry_run, use_llm=not no_llm, offline=offline,
-                      trigger=trigger, run_drift=not no_drift)
+                      trigger=trigger, run_drift=not no_drift, record_ledger=not no_ledger)
     print("\nGraph run:", " -> ".join(final.get("steps", [])))
     for error in final.get("errors", []):
         print(f"[ERROR] {error['node']}: {error['error']}")
@@ -237,10 +279,11 @@ if __name__ == "__main__":
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--no-llm", action="store_true")
     parser.add_argument("--no-drift", action="store_true")
+    parser.add_argument("--no-ledger", action="store_true", help="do not write the Forecast Ledger")
     parser.add_argument("--trigger", default="auto", choices=["manual", "daily", "new_alert", "auto"])
     parser.add_argument("--mermaid", action="store_true", help="print the graph diagram and exit")
     args = parser.parse_args()
     if args.mermaid:
         print(mermaid())
     else:
-        main(args.local, args.offline, args.dry_run, args.no_llm, args.trigger, args.no_drift)
+        main(args.local, args.offline, args.dry_run, args.no_llm, args.trigger, args.no_drift, args.no_ledger)

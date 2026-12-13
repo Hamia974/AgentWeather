@@ -21,8 +21,9 @@ graph TD;
     START([start]) --> load_data
     load_data -. data loaded .-> forecast
     load_data -. load failed .-> finish
-    forecast -. curve usable .-> alert
-    forecast -. stale data / low coverage / failed .-> drift
+    forecast --> record_forecast
+    record_forecast -. curve usable .-> alert
+    record_forecast -. stale data / low coverage / failed .-> drift
     alert -. ok .-> plan_report
     alert -. failed .-> drift
     plan_report -. report needed .-> report
@@ -38,6 +39,7 @@ Dotted arrows are conditional edges. When the run is started with `run_drift=Fal
 |---|---|---|
 | `load_data` | `training.data.load_features_any` + `prepare_features`, `forecast.load_champions` | `features`, `champions` |
 | `forecast` | `forecast.future_curve`, `alert_agent.curve_usable` (logs `forecast_curve_ok` / `skipped_<reason>`) | `curve`, `curve_status` |
+| `record_forecast` (Day 19) | `forecast.make_forecast(n_origins=1)` (the rows `run_forecast` writes), `ledger.plan_ledger_write`, `ledger.existing_ledger_keys`, `ledger.write_ledger(wait=True)` | `ledger` (a report: status, valid, rejected, champion, naive_fallback, already_in_ledger, written) |
 | `alert` | `alert_agent.run_alert_agent`, `read_previous_levels`, `save_alerts` | `alerts`, `new_alerts` |
 | `plan_report` | `report_agent.report_needed`, `read_last_report_time` | `report_trigger` |
 | `report` | `report_agent.run_report_agent`, `forecast.current_conditions`, `save_report` | `report` |
@@ -56,6 +58,12 @@ Dotted arrows are conditional edges. When the run is started with `run_drift=Fal
   - A failed forecast counts as an unusable curve.
   - A failed alert step skips the report, because a report without its hazards would be wrong, but drift still runs.
   - A failed drift step still reaches `finish`.
+- **Forecast Ledger (Day 19):** `record_forecast` runs on every run that has data, whether or not the curve is usable.
+  - **Validation** (`validate_ledger_rows`): rows are rejected for an origin in the future or more than 3 h old (`stale_origin`, which would be a retro-computed forecast), a target other than origin + 24 h, an unknown metric, a missing or non-finite value, or a repeated (origin, metric) among the valid rows.
+  - **Duplicates:** an insert upserts on `(city, origin_key, metric)`. `existing_ledger_keys` reads only `origin_key` and `metric` for those origins, filtered on the Hopsworks side, and keys already present are never re-sent. So a graph run never overwrites a row from `run_forecast` or from an earlier run in the same hour.
+  - **Fail safe:** when the keys cannot be read (offline, or a read error), nothing is written. A failed read or insert is contained like any node failure, and alerts and reports still run.
+  - Naive fallbacks are written with their `naive_fallback` label (as `run_forecast` does), so the ledger records what the system really forecast. Model drift excludes them, and also excludes invalid rows (`drift_agent.eligible_forecasts`, `invalid` count).
+  - The node logs one `ledger_<status>` decision: `written`, `dry_run`, `duplicate`, `nothing_valid`, `not_checked` or `disabled`.
 - **Logs:** a single `AgentLogger` is shared by all nodes and flushed once in `finish`. `finish` also logs a `run_finished` decision with the steps and errors.
 
 ## 4. State
@@ -76,12 +84,13 @@ python -m src.agents.graph_test                                  # offline tests
 python -m src.agents.graph --offline --local --dry-run --no-llm  # local cache, writes nothing to Hopsworks
 python -m src.agents.graph --dry-run --no-llm                    # reads Hopsworks, writes nothing
 python -m src.agents.graph --mermaid                             # print the diagram
-python -m src.agents.graph                                       # live: saves alerts, report, drift log (needs approval)
+python -m src.agents.graph --no-ledger --dry-run --no-llm       # without the ledger node
+python -m src.agents.graph                                       # live: saves ledger rows, alerts, report, drift log (needs approval)
 ```
 
 The standalone agents (`alert_agent`, `report_agent`, `drift_agent`) still work unchanged.
 
 ## 7. Known limits (for Days 19 and 22)
 - `load_data` reads the whole `weather_features` table, because drift needs the training baseline. That read is slow and can hit the "Deadline Exceeded" cold-start error.
-- The forecast node builds the curve but does not write a Forecast Ledger row. `run_forecast` still does that separately.
-- Day 19 integrates the remaining connections: writing the Forecast Ledger from the graph, and a verified end-to-end run that generates alerts and a report on fresh data.
+- `run_forecast` still writes without these checks. In the hourly workflow (Day 22), use the graph's `record_forecast` instead of `run_forecast`, or run `run_forecast` before the graph so the graph skips its keys as duplicates.
+- Still open on Day 19: a verified end-to-end run that generates alerts and a report on fresh data, which needs the approved data refresh.

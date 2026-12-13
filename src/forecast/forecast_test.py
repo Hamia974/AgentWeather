@@ -104,4 +104,53 @@ flagged.loc[newest, "aqi_imputed"] = True               # newest row is an imput
 assert current_conditions(flagged, now=now)["observed_at"] == newest - H
 assert current_conditions(frame, now=newest + 4 * H) is None   # too old -> no "Now" line
 
+# ---------- Day 19: safe Forecast Ledger writes (validate_ledger_rows, plan_ledger_write) ----------
+from src.forecast.ledger import origin_key, plan_ledger_write, validate_ledger_rows
+
+origin = idx[-1]
+now = origin + pd.Timedelta(minutes=30)
+rows = make_forecast(frame, champions, n_origins=1, run_id="t")       # exactly what run_forecast writes
+
+# real make_forecast output is valid as it is: 8 rows, all champions, nothing rejected
+valid, rejected = validate_ledger_rows(rows, now)
+assert len(valid) == 8 and rejected.empty
+to_write, report = plan_ledger_write(rows, now, existing_keys=set())
+assert report["status"] == "ok" and report["to_write"] == 8 and report["champion"] == 8 and report["missing_metrics"] == []
+
+# naive fallbacks are valid ledger rows (labelled), counted separately
+_, report = plan_ledger_write(make_forecast(frame, {m: None for m in METRICS}, run_id="t"), now, set())
+assert report["to_write"] == 8 and report["naive_fallback"] == 8 and report["champion"] == 0
+
+# every rejection reason
+bad = pd.concat([rows] * 2, ignore_index=True)
+bad.loc[0, "forecast_value"] = np.nan                                   # aqi: invalid value
+bad.loc[1, "forecast_value"] = np.inf                                   # temp: invalid value
+bad.loc[2, "target_time"] = bad.loc[2, "origin_time"] + pd.Timedelta(hours=12)   # bad horizon
+bad.loc[3, "metric"] = "pressure"                                       # unknown metric
+valid, rejected = validate_ledger_rows(bad, now)
+reasons = rejected["reason"].value_counts().to_dict()
+# a duplicate is judged only among valid rows: the valid second copies of the 4 broken rows are kept
+assert reasons == {"duplicate_in_batch": 4, "invalid_value": 2, "bad_horizon": 1, "unknown_metric": 1}, reasons
+assert len(valid) == 8 and sorted(valid["metric"]) == sorted(METRICS) and np.isfinite(valid["forecast_value"]).all()
+
+# origin age: retro-computed (stale) and future origins are rejected; exactly 3 h is still fine
+assert validate_ledger_rows(rows, origin + pd.Timedelta(hours=3))[0].shape[0] == 8
+assert set(validate_ledger_rows(rows, origin + pd.Timedelta(hours=3, minutes=1))[1]["reason"]) == {"stale_origin"}
+assert set(validate_ledger_rows(rows, origin - pd.Timedelta(hours=1))[1]["reason"]) == {"future_origin"}
+
+# duplicates: keys already in the ledger are never re-sent (an insert would overwrite them)
+k = origin_key(origin)
+assert k == int(origin.timestamp() // 3600)
+to_write, report = plan_ledger_write(rows, now, {(k, "aqi"), (k, "temp"), (k - 1, "humidity")})
+assert report["already_in_ledger"] == 2 and sorted(to_write["metric"]) == sorted(set(METRICS) - {"aqi", "temp"})
+to_write, report = plan_ledger_write(rows, now, {(k, m) for m in METRICS})
+assert to_write.empty and report["status"] == "duplicate"
+# existing keys unknown -> nothing is written
+to_write, report = plan_ledger_write(rows, now, None)
+assert to_write.empty and report["status"] == "not_checked" and report["valid"] == 8
+# nothing valid
+to_write, report = plan_ledger_write(rows, origin + pd.Timedelta(hours=10), set())
+assert to_write.empty and report["status"] == "nothing_valid" and report["rejected"] == {"stale_origin": 8}
+print("[ok] Day 19 ledger validation and duplicate protection")
+
 print("All forecast checks passed.")

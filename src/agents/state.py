@@ -31,6 +31,10 @@ class AgentState(TypedDict, total=False):
     curve: Any                    # future-only 24 h forecast rows (forecast.future_curve)
     curve_status: dict            # {"ok", "reason", "future_hours", "age_hours", ...}
 
+    # ---- forecast ledger (Day 19) ----
+    record_ledger: bool           # False: skip the ledger write
+    ledger: dict                  # plan_ledger_write report + "status" and "written"
+
     # ---- alert agent ----
     alerts: list                  # every alert dict of this run
     new_alerts: list              # alerts that are new or escalated since the previous run
