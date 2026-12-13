@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-13. Current position: **Day 19 in progress: ledger node and offline tests done; fresh-data verification awaits approval.**
+Last updated: 2026-12-13. Current position: **Day 19 completed (fresh-data verification done). Next: Day 20.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -36,7 +36,7 @@ Commit dates come from `git log`. Days 2–14 are development days, not calendar
 | 16 | Forecast and agent correctness | Completed | 2026-12-11 |
 | 17 | Drift monitoring reliability | Completed | 2026-12-13 |
 | 18 | LangGraph implementation | Completed | 2026-12-13 |
-| 19 | Complete agent integration | In progress | 2026-12-13 |
+| 19 | Complete agent integration | Completed | 2026-12-13 |
 | 20 | Training pipeline hardening | Planned | |
 | 21 | Automated retraining | Planned | |
 | 22 | Hourly GitHub Actions workflow | Planned | |
@@ -164,7 +164,7 @@ Objectives:
 Deliverables: LangGraph dependencies, `src/agents/graph.py`, `src/agents/state.py`, graph tests, architecture documentation. Do not rewrite existing agent logic unnecessarily.
 
 #### Day 19: Complete agent integration
-Status: **In progress** (2026-12-13). The Forecast Ledger node and offline tests are done; alert and report generation on fresh data still need the approved data refresh.
+Status: **Completed** (2026-12-13), including the fresh-data verification after the approved data refresh.
 Objectives:
 1. Integrate all agents into the graph.
 2. Define the execution order.
@@ -773,7 +773,7 @@ Commit: `ba0a1dc` "Day 18: LangGraph orchestration of alert, report and drift ag
 
 ### Day 19: Complete agent integration (2026-12-13)
 
-Status: **In progress.** The Forecast Ledger node, its safety checks and the offline tests are done. The end-to-end verification on fresh data (alerts and report published from a usable curve) is **not done**: it needs the data refresh below, which writes to Hopsworks and has not been approved yet.
+Status: **Completed.** The code and offline tests were done first. The end-to-end verification on fresh data was done after the approved data refresh; see "Data refresh, retry and fresh-data verification" below. The graph has not been run in live mode yet; that needs a separate approval.
 
 Objectives worked on today:
 - A LangGraph node that writes Forecast Ledger rows, reusing the existing forecast and ledger code.
@@ -858,8 +858,53 @@ Issues encountered and fixes applied (for the report):
 - **A wrong test assertion:** it expected saved alerts from a curve without hazards. The assertion was corrected.
 - **`run_forecast` has no origin-age or duplicate check.** Live, it would write a 38 h old origin and upsert over existing keys. Left unchanged (preserved command), and documented: the graph node is the safe writer, and the two should not both run for the same hour (Day 22).
 
+Commit: `a7dbfcc` "Day 19: Forecast Ledger integration with validation and duplicate protection", pushed to `origin/main` on 2026-12-13. Local and remote were at the same commit afterwards.
+
+**Data refresh (2026-12-13, approved): stopped after a failed insert.**
+- `fill_gaps` dry run at 07:53 UTC planned 37 hours.
+- A second dry run at 08:13 UTC planned **38 hours**, 2026-12-11 18:00 → 2026-12-13 07:00 (07:00 had become a complete hour):
+  - 38 raw and 38 feature rows;
+  - 0 live observations in the window, 0 placeholders, 0 unsupplied hours;
+  - reviewed: 38 consecutive unique hours, 0 `aqicn_aqi` / `ow_temp` values in the planned rows.
+- `fill_gaps --start 2026-12-11T18:00 --end 2026-12-13T07:00 --apply`:
+  - **raw_observations: 38 rows inserted.** The job `raw_observations_2_offline_fg_materialization` finished SUCCEEDED.
+  - **weather_features: the insert failed** with `cimpl.KafkaException: KafkaError{code=_TIMED_OUT,val=-185,str="Failed to get metadata: Local: Timed out"}`. hsfs raised it while checking the Kafka offsets for the materialization job, in `kafka_engine._kafka_get_offsets`.
+  - The post-insert "live rows unchanged" check did not run because of the exception.
+- Read-only state check afterwards:
+  - `raw_observations` has the 38 recovered rows: contiguous, no duplicate hours, no live-source values.
+  - `weather_features` has **0** of them; it still ends at 2026-12-11 17:00.
+  - The only live raw observation since 2026-12-03 (2026-12-06 05:00, `aqicn_aqi` 319, `ow_temp` 14.99) is unchanged.
+- **Not run, per the stop rule:** `fill_gaps --verify`, `run_pipeline` and the graph dry run.
+
+**Data refresh, retry and fresh-data verification (2026-12-13, approved).** Full run history: `docs/gap_recovery_report.md`.
+1. **Dry run** (`--start 2026-12-11T18:00 --end 2026-12-13T07:00`): 0 raw rows and 38 feature rows planned. This matched the expected plan exactly. The rows were 38 consecutive unique hours with no live-source values.
+2. **Retry with `--apply`:** 38 feature rows inserted. `weather_features_2_offline_fg_materialization` finished SUCCEEDED, and the output read "[OK] Inserted. 0 live row(s) verified unchanged." The Kafka timeout did not recur.
+3. **`fill_gaps --verify`:** "raw_observations: 48/48 hours present, 0 missing; weather_features: 48/48 hours present, 0 missing. [OK] No gaps." Read-back checks:
+   - all 38 hours exist in both tables, with no duplicate hours;
+   - the recovered raw rows have 0 `aqicn_aqi` / `ow_temp` values;
+   - the 2026-12-06 05:00 live row is unchanged (AQI 319, 14.99 °C).
+4. **`run_pipeline`.** Before the run, 08:00 UTC existed in neither table (`existing_hours` check). It was run once at 08:50 and printed "[OK] Saved hour 2026-12-13 08:00:00+00:00 | AQI=94.0".
+   - The OpenWeather *weather* request timed out (15 s), so `ow_temp`, `wind_dir` and `precip` were not observed. The pipeline continued, as designed.
+   - Raw 08:00 row: `aqicn_aqi` 94, `aqicn_pm25` 94, `ow_pm2_5` 47.68, `uv_index` 3.0. Temp 15.0, humidity 89 and wind speed 1.5 come from AQICN.
+   - Feature 08:00 row: the same core values. `wind_dir` 277 and `precip` 0.0 are flagged imputed; the other 5 core metrics are observed.
+   - It is a genuine live hour (`aqicn_aqi` present).
+5. **`python -m src.agents.graph --dry-run --no-llm --trigger manual`:**
+   - "Loaded 17745 rows from Hopsworks", and "Forecast curve covers 24 of the next 24 hours (newest data 0.9 h old)".
+   - Path: `load_data -> forecast:ok -> record_forecast:dry_run (0 written, 8 new) -> alert:2 alerts, 2 new -> plan_report:manual -> report:template -> drift:no drift -> finish`.
+   - **Ledger plan:** 8 prepared, 8 valid, 0 rejected, **8 champion, 0 naive fallback**, 0 already in the ledger, duplicates checked. The 24 h lag inputs exist again, so every metric used its champion.
+   - **Alerts:** AQI warning (AQI 175 around Sun 19:00 Pakistan time) and a fog advisory (90 % humidity at 11 °C around Mon 03:00). Both new, both template text.
+   - **Report:** template, trigger manual, headline "Air quality warning for Lahore: AQI 175 expected around Sun 19:00".
+   - **Drift:** "Last 168 h: 168 feature rows, 1 of them genuine live hours." All 16 checks `insufficient_data`. Ledger: 8 in window, all naive fallbacks from 2026-12-06, so 0 eligible. No drift, and no retrain requested.
+   - Nothing was written to Hopsworks.
+
 Remaining tasks (Day 19):
-- **Needs approval:** the data refresh (`fill_gaps --apply`, then `run_pipeline`), then an online `graph --dry-run` to verify alert, report, ledger and drift on fresh data, then (separately approved) one live graph run.
+- A live graph run (writes ledger rows, alerts, a report and logs) needs a separate approval.
+- Drift stays `insufficient_data` until there are at least 72 live hours (hourly runs, Day 22).
+- Two network timeouts were seen today: Kafka metadata during an insert, and the OpenWeather read. The hourly workflow (Day 22) should retry Hopsworks inserts and API calls.
+- `fill_gaps` can leave raw and feature tables out of step if the second insert fails. A re-run repairs it (shown today). Recorded for later hardening.
+
+Superseded plan (kept for the record):
+- **Needs approval:** finish the data refresh. Re-run `fill_gaps` (dry run; it should plan 0 raw rows and the missing feature rows), then `--apply`, then `--verify`, then `run_pipeline` for the current hour, then the graph dry run. Original plan: the data refresh (`fill_gaps --apply`, then `run_pipeline`), then an online `graph --dry-run` to verify alert, report, ledger and drift on fresh data, then (separately approved) one live graph run.
 - Afterwards: add the sample execution logs and record the verification here.
 
 ---

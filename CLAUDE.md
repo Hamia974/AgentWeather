@@ -44,8 +44,8 @@ The full objectives and deliverables for every day are in **`docs/progress.md`, 
 | 16 | Forecast and agent correctness (`future_curve`, freshness, coverage) | Completed |
 | 17 | Drift monitoring reliability (time windows, live-only counts, `drift_log` fix) | Completed (live `drift_log` upload verified) |
 | 18 | LangGraph implementation (`src/agents/graph.py`, `state.py`) | Completed |
-| 19 | Complete agent integration | **In progress** (ledger node and tests done; fresh-data verification awaits approval) |
-| 20 | Training pipeline hardening (improve the existing `src/training/` scripts; no duplicates) | Planned |
+| 19 | Complete agent integration | Completed (fresh-data dry run verified) |
+| 20 | Training pipeline hardening (improve the existing `src/training/` scripts; no duplicates) | **Next** |
 | 21 | Automated retraining (stays disabled until approved) | Planned |
 | 22 | Hourly GitHub Actions workflow (`fill_gaps` → `run_pipeline` → `run_forecast` → graph) | Planned |
 | 23 | CI/CD, pinned dependencies, clean-install check | Planned |
