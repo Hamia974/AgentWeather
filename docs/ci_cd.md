@@ -34,7 +34,7 @@ The guard does not cover libraries that open connections in C code (for example 
 |---|---|
 | Data sources and validation | `fetch_test`, `feature_store_test`, `training_test`, `targets_test`, `fill_gaps_test` |
 | Feature engineering | `pipeline_test` |
-| Forecast and inference | `forecast_test`, `inference_test`, `registry_test`, `lstm_test` |
+| Forecast and inference | `forecast_test`, `inference_layer_test`, `inference_test`, `registry_test`, `lstm_test` |
 | Agents and drift | `alert_test`, `report_test`, `graph_test`, `drift_test` |
 | Retraining | `retrain_test` |
 | Hourly workflow errors | `hourly_test` (fake processes), `process_test` (real processes) |

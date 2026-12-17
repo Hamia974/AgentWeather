@@ -4,6 +4,7 @@ Each forecast row says: "at origin_time we predict that, at target_time (origin 
 <metric> will be <forecast_value>". If a champion is missing, broken, or does not beat the
 naive baseline, we fall back to 'same as now' and say so in model_type.
 """
+import numpy as np
 import pandas as pd
 
 from src.training.champions import METRICS, predict_frame
@@ -44,39 +45,67 @@ def champion_values(metric, bundle, frame):
     return pred[metric]
 
 
-def metric_forecast(metric, frame, champion):
-    """Forecast one metric for every row of `frame`. Returns (values, model_type, version)."""
+def finite_rows(frame):
+    """True for every row whose values are all real numbers (no NaN, no infinity, no text)."""
+    numbers = frame.apply(pd.to_numeric, errors="coerce").to_numpy(float)
+    return pd.Series(np.isfinite(numbers).all(axis=1), index=frame.index)
+
+
+def forecast_with_reason(metric, frame, champion):
+    """Forecast one metric for every row of `frame`.
+    Returns (values, model_type, version, reason). reason is "" where the champion was used,
+    otherwise why that row uses the naive fallback (Day 24)."""
     value = naive_values(metric, frame)
     model_type = pd.Series("naive_fallback", index=frame.index, dtype=object)
     version = pd.Series(0, index=frame.index)
+    reason = pd.Series("no_champion", index=frame.index, dtype=object)
 
     if champion is None:
-        return value, model_type, version
+        return value, model_type, version, reason
     champion_version, bundle = champion
     if not bundle.get("info", {}).get("beats_naive", True):
         print(f"[INFO] {metric}: champion does not beat naive, using naive fallback")
-        return value, model_type, version
+        reason[:] = "not_better_than_naive"
+        return value, model_type, version, reason
 
-    ok = frame[bundle["feature_columns"]].notna().all(axis=1)  # rows with a missing input -> fallback
+    missing = [c for c in bundle["feature_columns"] if c not in frame.columns]
+    if missing:
+        print(f"[WARNING] {metric}: input columns missing ({', '.join(missing[:3])}). Using naive fallback.")
+        reason[:] = "missing_columns"
+        return value, model_type, version, reason
+
+    ok = finite_rows(frame[bundle["feature_columns"]])  # rows with a missing input -> fallback
+    reason[:] = "invalid_inputs"
     if ok.any():
         try:
-            value.loc[ok] = champion_values(metric, bundle, frame[ok])
-            model_type.loc[ok] = bundle["model_type"]
-            version.loc[ok] = champion_version
+            pred = champion_values(metric, bundle, frame[ok])
+            good = pred.index[np.isfinite(pred.to_numpy(float))]
+            reason.loc[ok] = "non_finite_prediction"
+            value.loc[good] = pred.loc[good]
+            model_type.loc[good] = bundle["model_type"]
+            version.loc[good] = champion_version
+            reason.loc[good] = ""
         except Exception as error:
             print(f"[WARNING] {metric}: champion failed ({error}). Using naive fallback.")
-    return value, model_type, version
+            reason.loc[ok] = "prediction_failed"
+    return value, model_type, version, reason
 
 
-def make_forecast(features, champions, n_origins=1, run_id=None):
+def metric_forecast(metric, frame, champion):
+    """Forecast one metric for every row of `frame`. Returns (values, model_type, version)."""
+    return forecast_with_reason(metric, frame, champion)[:3]
+
+
+def make_forecast(features, champions, n_origins=1, run_id=None, reasons=False):
     """features: output of prepare_features (needs the lag columns).
-    n_origins=1 forecasts from the newest hour only."""
+    n_origins=1 forecasts from the newest hour only.
+    reasons=True adds a fallback_reason column (not part of the ledger schema)."""
     frame = features.tail(n_origins)
     created = pd.Timestamp.now(tz="UTC")
     parts = []
     for metric in METRICS:
-        value, model_type, version = metric_forecast(metric, frame, champions.get(metric))
-        parts.append(pd.DataFrame({
+        value, model_type, version, reason = forecast_with_reason(metric, frame, champions.get(metric))
+        part = pd.DataFrame({
             "origin_time": frame.index,
             "target_time": frame.index + pd.Timedelta(hours=HORIZON_HOURS),
             "horizon_hours": HORIZON_HOURS,
@@ -86,7 +115,10 @@ def make_forecast(features, champions, n_origins=1, run_id=None):
             "model_version": version.to_numpy(int),
             "run_id": run_id,
             "created_at": created,
-        }))
+        })
+        if reasons:
+            part["fallback_reason"] = reason.to_numpy()
+        parts.append(part)
     return pd.concat(parts, ignore_index=True)
 
 
@@ -103,7 +135,7 @@ def data_age_hours(features, now):
 
 
 def future_curve(features, champions, now=None, run_id=None,
-                 max_age_hours=MAX_AGE_HOURS, min_future_hours=MIN_FUTURE_HOURS):
+                 max_age_hours=MAX_AGE_HOURS, min_future_hours=MIN_FUTURE_HOURS, reasons=False):
     """Forecast rows whose target hour is still in the FUTURE (the next 24 hours).
 
     Origins are chosen by TIME, not by row count: every feature hour in (now - 24h, now].
@@ -122,7 +154,7 @@ def future_curve(features, champions, now=None, run_id=None,
     status = {"ok": False, "reason": "", "now": now, "newest": newest,
               "age_hours": float(age), "future_hours": 0, "max_age_hours": max_age_hours,
               "min_future_hours": min_future_hours}
-    empty = pd.DataFrame(columns=CURVE_COLUMNS)
+    empty = pd.DataFrame(columns=CURVE_COLUMNS + (["fallback_reason"] if reasons else []))
 
     if age > max_age_hours:
         status["reason"] = "stale_data"
@@ -132,7 +164,7 @@ def future_curve(features, champions, now=None, run_id=None,
     if window.empty:
         status["reason"] = "low_coverage"
         return empty, status
-    curve = make_forecast(window, champions, n_origins=len(window), run_id=run_id)
+    curve = make_forecast(window, champions, n_origins=len(window), run_id=run_id, reasons=reasons)
     curve = curve[curve["target_time"] > now].reset_index(drop=True)
 
     status["future_hours"] = int(curve["target_time"].nunique())

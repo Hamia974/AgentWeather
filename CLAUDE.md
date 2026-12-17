@@ -8,7 +8,7 @@ AgentWeather is an agentic weather and air-quality forecasting system for Lahore
 
 The system forecasts 8 outputs 24 hours ahead: `aqi`, `temp`, `precip`, `rain_prob` (stored as 0–1, shown as %), `humidity`, `uv_index`, `wind_speed` and `wind_dir`. Keep these metric definitions.
 
-Built so far (Days 2–23):
+Built so far (Days 2–24):
 - the hourly feature pipeline and a 2-year backfill;
 - EDA;
 - five model families compared;
@@ -20,7 +20,8 @@ Built so far (Days 2–23):
 - LangGraph orchestration of the three agents (Day 18), the ledger node (Day 19), training hardening (Day 20);
 - a controlled retraining controller, disabled by default (Day 21);
 - the hourly GitHub Actions workflow and its runner `src/workflow/hourly.py`, inactive until `AGENTWEATHER_MODE` is set (Day 22);
-- the CI workflow, the offline test runner and pinned dependencies (Day 23).
+- the CI workflow, the offline test runner and pinned dependencies (Day 23);
+- the reusable inference layer `src/forecast/inference.py` (Day 24).
 
 **Hopsworks writes are blocked (since 2026-12-13).** The `raw_observations` v2 materialization job fails inside Hudi's `column_stats` metadata ("Index 9 out of bounds for length 7"). Hopsworks support has been contacted. Until they confirm a fix, do not run `collect`, `live`, `run_pipeline` or `fill_gaps --apply`, and do not set `AGENTWEATHER_MODE`. Reads work. Details: `docs/progress.md`, Day 22 follow-up.
 
@@ -53,8 +54,8 @@ The full objectives and deliverables for every day are in **`docs/progress.md`, 
 | 21 | Automated retraining (`src/training/retrain.py`) | Completed (disabled; live training and registration not exercised) |
 | 22 | Hourly GitHub Actions workflow (`.github/workflows/hourly_pipeline.yml`, `src/workflow/hourly.py`) | Completed (manual `dry-run` passed on GitHub; `collect` blocked by the Hopsworks issue) |
 | 23 | CI/CD, pinned dependencies, clean-install check (`.github/workflows/ci.yml`, `src/ci/`) | Completed |
-| 24 | Reusable inference layer | **Next** |
-| 25 | Streamlit dashboard foundation | Planned |
+| 24 | Reusable inference layer (`src/forecast/inference.py`) | Completed (Hopsworks model source not exercised) |
+| 25 | Streamlit dashboard foundation | **Next** |
 | 26 | Forecast dashboard | Planned |
 | 27 | Agent and model monitoring dashboard | Planned |
 | 28 | Dashboard deployment | Planned |
@@ -111,6 +112,7 @@ Training. Most scripts accept `--offline`, which uses `data/features_cache.csv`:
 Forecast:
 - `python -m src.forecast.run_forecast --dry-run`
 - `--bootstrap` was run once already. Do not repeat it.
+- Inference layer (Day 24, read only; details: `docs/inference.md`): `python -m src.forecast.inference --offline`. Options: `--models hopsworks|local|snapshot`, `--as-of TIME` (replay), `--check` (verify the models only), `--json PATH`.
 
 Agents, each with `--dry-run`, plus `--no-llm` for templates only:
 - `python -m src.agents.alert_agent`
@@ -129,7 +131,7 @@ Explainability: `python -m src.explain.explain --offline`
 **Offline tests.** These are print-and-assert scripts, not pytest. They make no API or Hopsworks calls and write only to temporary folders. Run all of them with `python -m src.ci.run_tests` (Day 23: network blocked, API keys emptied; `--only TEXT`, `--jobs N`, `--report-dir DIR`), or one with `python -m <module>`. A new `src/**/*_test.py` file is found automatically:
 - `src.features.pipeline_test`, `src.features.targets_test`, `src.features.fill_gaps_test`, `src.features.fetch_test`, `src.features.feature_store_test`
 - `src.training.training_test`, `src.training.lstm_test`, `src.training.registry_test`, `src.training.retrain_test`, `src.training.inference_test`
-- `src.forecast.forecast_test`, `src.explain.explain_test`
+- `src.forecast.forecast_test`, `src.forecast.inference_layer_test`, `src.explain.explain_test`
 - `src.agents.alert_test`, `src.agents.report_test`, `src.agents.drift_test`, `src.agents.graph_test`
 - `src.workflow.hourly_test`, `src.workflow.process_test`
 - `src.ci.ci_test`
@@ -183,6 +185,10 @@ CI (`.github/workflows/ci.yml`, details: `docs/ci_cd.md`) runs on every push and
   - Use `--min-gain 0.001` when registering: RF retrains can differ from the champion by float noise.
 - `forecast/forecast.py`, `run_forecast.py`: champion predictions, with a `naive_fallback` ("same as now") when a champion is missing, broken or not better than naive, or when an input is NaN. Rows go to `forecast_ledger`.
   - `run_forecast` writes without duplicate or age checks. The graph's `record_forecast` node is the safe writer, using `ledger.validate_ledger_rows`, `plan_ledger_write` and `existing_ledger_keys`. Do not run both for the same hour.
+- `forecast/inference.py` (Day 24): the interface for the dashboard and any other consumer. `load_engine(source)` verifies the champions once; `engine.predict(features, now)` returns a `ForecastResult` and does not raise.
+  - It reuses `load_champions`, `make_forecast` and `future_curve`. Do not put forecasting logic in the dashboard, and do not add training, registration or writes to this module (its test checks the imports).
+  - Show the curve only when `result.usable`. Each metric has `status` (`ok`, `fallback`, `unavailable`) and `reason`.
+  - The `snapshot` source (`models/registry_upload/`) holds the same files as the v1 champions but does not know the version.
 - **The "next 24 hours" curve (Day 16):** always build it with `forecast.future_curve(features, champions, now)`, never with `make_forecast(n_origins=24)`.
   - Origins are chosen by time, (now − 24h, now], and only targets after now are kept.
   - It returns `(curve, status)`. Status `stale_data` means the newest row is more than 3 h old; `low_coverage` means fewer than 18 future hours.

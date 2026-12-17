@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-17. Current position: **Day 23 completed (first CI run on GitHub still to be confirmed). Hopsworks writes are blocked by an external Hudi issue. Next: Day 24.**
+Last updated: 2026-12-17. Current position: **Day 24 completed. The first CI run on GitHub is still to be confirmed. Hopsworks writes are blocked by an external Hudi issue. Next: Day 25.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -41,7 +41,7 @@ Commit dates come from `git log`. Days 2–14 are development days, not calendar
 | 21 | Automated retraining | Completed (disabled until approved) | 2026-12-13 (e390dd2) |
 | 22 | Hourly GitHub Actions workflow | Completed (`collect` blocked by Hopsworks) | 2026-12-13 (8d52688) |
 | 23 | CI/CD and automated quality checks | Completed (first GitHub CI run to be confirmed) | 2026-12-17 (4aa8745) |
-| 24 | Reusable inference layer | Planned | |
+| 24 | Reusable inference layer | Completed (offline; Hopsworks source not exercised) | 2026-12-17 |
 | 25 | Streamlit dashboard foundation | Planned | |
 | 26 | Weather and air-quality forecast dashboard | Planned | |
 | 27 | AI agent and model monitoring dashboard | Planned | |
@@ -238,7 +238,7 @@ Deliverables: CI workflow, dependency configuration, automated test results, cle
 ### Phase 4: Inference and user interface
 
 #### Day 24: Reusable inference layer
-Status: **Planned.**
+Status: **Completed** (2026-12-17, offline).
 Objectives:
 1. Create a reusable prediction interface.
 2. Load the registered champion models.
@@ -1247,6 +1247,45 @@ Remaining tasks:
 - Owner: compare the `hopsworks` version in the install log of the failed `collect` run with 5.2.3, for the support ticket.
 - Hopsworks: fix the `raw_observations` v2 metadata table. Until then no writes.
 - Proposed on 2026-12-13 and still waiting for approval: show the real exception (not the last log line) in the hourly summary, and log each insert separately.
+
+### Day 24: Reusable inference layer (2026-12-17)
+
+Status: **Completed**, offline. The Hopsworks model source uses the existing registry code but was not run today, because no Hopsworks connection was allowed.
+
+Objectives (roadmap section 2): a reusable prediction interface; load the champions; validate features; 24-hour predictions; handle unavailable models; structured results; independent of the dashboard.
+
+Scope: as planned. FastAPI, which the roadmap calls optional, was not built: the Streamlit dashboard can import the module directly.
+
+Implementation details (full explanation: `docs/inference.md`):
+- **`load_engine(source)`** loads the 8 champions from `hopsworks`, `local` or `snapshot` (`models/registry_upload/`). `check_bundle` verifies each one: its parts, its metric, the feature names and their order, and one trial prediction. A refused model is reported with the reason.
+- **`validate_features`** cleans a copy of the table and lists every problem. Missing columns, NaN, infinities and text become missing values; nothing is guessed. Out-of-range readings are reported but kept.
+- **`InferenceEngine.predict`** returns a `ForecastResult`: one forecast per metric with its model or fallback reason, the 24-hour curve, current conditions, data age, issues, and `to_dict()` for JSON.
+- It reuses `load_champions`, `make_forecast`, `future_curve` and `current_conditions`. Champion selection and the fallback rule are unchanged. The graph and the agents were not edited.
+
+Files created: `src/forecast/inference.py`, `src/forecast/inference_layer_test.py`, `docs/inference.md`.
+
+Files modified: `src/forecast/forecast.py` (two fixes below; optional `reasons=True`), `CLAUDE.md`, `docs/progress.md`, `docs/ci_cd.md`.
+
+Commands executed:
+- `python -m src.forecast.inference --offline`, also with `--as-of 2026-12-13T14:30` and `--as-of 2026-12-13T08:30 --json PATH`
+- `python -m src.ci.run_tests --jobs 3` in the project and in a fresh clone; `python -m compileall -q src`; `python -m pyflakes src`
+
+Test results (actual output):
+- Project: **20 passed, 0 failed, 20 modules**.
+- Fresh clone (no `data/`, `models/`, `logs/` or `.env`): **20 passed, 0 failed, 20 modules**; the check with the real champions is skipped there.
+- Model loading: all 8 real champions load, pass verification and predict. The snapshot files are byte-identical (MD5) to the version 1 champions downloaded earlier from the registry.
+- The changed `forecast.py` against the committed version, 500 real hours × 8 metrics (4,000 forecasts, one champion removed on purpose): same labels; largest difference 1.7e-16 (Random Forest rounding).
+- Example: replay of 2026-12-13 08:30 UTC gives status `ok`, with 24 of 24 future hours. At the real current time the status is `stale_data` (105 h old), which is correct while ingestion is stopped.
+
+Issues encountered and fixes applied (for the report):
+- **One missing column stopped all 8 forecasts.** `metric_forecast` selected the model columns outside its error handling, so a `KeyError` ended the run. Each affected metric now gets a labelled fallback.
+- **Infinite values were not detected.** Only NaN was checked. Inputs with ±infinity, and NaN returned by a model, now also give a labelled fallback.
+- **The snapshot files do not record their registry version.** The version is shown as unknown instead of being guessed.
+
+Remaining tasks:
+- Run `python -m src.forecast.inference --check --models hopsworks` (read only) when a Hopsworks connection is allowed.
+- Day 25 needs clearly labelled cached or sample data while ingestion is stopped. Neither the cache nor the snapshot models are in the repository, so a deployed dashboard must read from Hopsworks.
+- Still open from Day 23: the owner's check of the first CI run, the Hopsworks write fix, and approval of the clearer error messages.
 
 ---
 
