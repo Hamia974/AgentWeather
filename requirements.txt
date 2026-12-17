@@ -1,14 +1,9 @@
-requests
-python-dotenv
-pandas
-numpy
-hopsworks[python]
-deltalake
-matplotlib
-statsmodels
-scikit-learn
-joblib
-torch
-shap
-lime
-langgraph
+# Everything: hourly run + training, explainability and EDA. Tested versions (Day 23):
+#     pip install -r requirements.txt -c constraints.txt
+# How to change a version: docs/ci_cd.md, section "Dependencies".
+-r requirements-hourly.txt
+matplotlib==3.11.2
+statsmodels==0.15.0
+torch==2.15.0
+shap==0.54.1
+lime==0.2.0.1

@@ -4,7 +4,7 @@ Files:
 - `.github/workflows/hourly_pipeline.yml`: the schedule and environment; kept thin;
 - `src/workflow/hourly.py`: the order, retries, timeouts and logs;
 - `src/workflow/hourly_test.py`: offline tests;
-- `requirements-hourly.txt`: the dependencies the hourly run needs.
+- `requirements-hourly.txt`: the dependencies the hourly run needs (exact versions, installed with `constraints.txt`; see `docs/ci_cd.md`).
 
 ## What runs, in order
 

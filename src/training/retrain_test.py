@@ -269,4 +269,32 @@ assert record["status"] == "no_improvement", record["status"]
 assert all(d["action"] == "kept current champion" for d in record["decisions"])
 print("[ok] same-data rerun: equal scores; with --min-gain 0.001 every champion is kept")
 
+# ---------- 14. the command line (Day 23): plan is the default, registration needs both flags ----------
+import src.training.retrain as rt
+
+modes = []
+
+
+def fake_run(services, trigger, mode, min_gain=0.0):
+    modes.append((trigger, mode, min_gain))
+    return {"run_id": "t", "trigger": trigger, "mode": mode, "checks": [], "decisions": [], "status": status,
+            "error": None, "candidates_dir": None}
+
+
+rt.run_retraining, rt.set_github_output = fake_run, lambda record: None
+status = "not_eligible"
+assert rt.main([]) == 0 and modes[-1] == ("drift", "plan", 0.0)
+assert rt.main(["--trigger", "manual", "--execute"]) == 0 and modes[-1][:2] == ("manual", "train")
+rt.main(["--execute", "--register", "--min-gain", "0.001"])
+assert modes[-1] == ("drift", "register", 0.001)
+count = len(modes)
+try:
+    rt.main(["--register"])                                   # alone it is refused before anything runs
+    raise AssertionError("--register was accepted without --execute")
+except SystemExit as error:
+    assert error.code == 2 and len(modes) == count
+for status in ("failed", "verification_failed"):
+    assert rt.main([]) == 1
+print("[ok] command line")
+
 print("All retraining checks passed.")

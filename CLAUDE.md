@@ -8,7 +8,7 @@ AgentWeather is an agentic weather and air-quality forecasting system for Lahore
 
 The system forecasts 8 outputs 24 hours ahead: `aqi`, `temp`, `precip`, `rain_prob` (stored as 0–1, shown as %), `humidity`, `uv_index`, `wind_speed` and `wind_dir`. Keep these metric definitions.
 
-Built so far (Days 2–18):
+Built so far (Days 2–23):
 - the hourly feature pipeline and a 2-year backfill;
 - EDA;
 - five model families compared;
@@ -19,10 +19,12 @@ Built so far (Days 2–18):
 - data recovery (`fill_gaps.py`), a future-only forecast curve, and reliable drift monitoring (Days 15–17);
 - LangGraph orchestration of the three agents (Day 18), the ledger node (Day 19), training hardening (Day 20);
 - a controlled retraining controller, disabled by default (Day 21);
-- the hourly GitHub Actions workflow and its runner `src/workflow/hourly.py`, inactive until `AGENTWEATHER_MODE` is set (Day 22).
+- the hourly GitHub Actions workflow and its runner `src/workflow/hourly.py`, inactive until `AGENTWEATHER_MODE` is set (Day 22);
+- the CI workflow, the offline test runner and pinned dependencies (Day 23).
+
+**Hopsworks writes are blocked (since 2026-12-13).** The `raw_observations` v2 materialization job fails inside Hudi's `column_stats` metadata ("Index 9 out of bounds for length 7"). Hopsworks support has been contacted. Until they confirm a fix, do not run `collect`, `live`, `run_pipeline` or `fill_gaps --apply`, and do not set `AGENTWEATHER_MODE`. Reads work. Details: `docs/progress.md`, Day 22 follow-up.
 
 Not built yet:
-- the CI test workflow (Day 23);
 - the Streamlit dashboard (`dashboard/` is empty);
 - notebooks (`notebooks/` is empty).
 
@@ -49,9 +51,9 @@ The full objectives and deliverables for every day are in **`docs/progress.md`, 
 | 19 | Complete agent integration | Completed (fresh-data dry run verified) |
 | 20 | Training pipeline hardening (improve the existing `src/training/` scripts; no duplicates) | Completed (live registration not exercised) |
 | 21 | Automated retraining (`src/training/retrain.py`) | Completed (disabled; live training and registration not exercised) |
-| 22 | Hourly GitHub Actions workflow (`.github/workflows/hourly_pipeline.yml`, `src/workflow/hourly.py`) | Completed (not activated on GitHub) |
-| 23 | CI/CD, pinned dependencies, clean-install check | **Next** |
-| 24 | Reusable inference layer | Planned |
+| 22 | Hourly GitHub Actions workflow (`.github/workflows/hourly_pipeline.yml`, `src/workflow/hourly.py`) | Completed (manual `dry-run` passed on GitHub; `collect` blocked by the Hopsworks issue) |
+| 23 | CI/CD, pinned dependencies, clean-install check (`.github/workflows/ci.yml`, `src/ci/`) | Completed |
+| 24 | Reusable inference layer | **Next** |
 | 25 | Streamlit dashboard foundation | Planned |
 | 26 | Forecast dashboard | Planned |
 | 27 | Agent and model monitoring dashboard | Planned |
@@ -83,7 +85,7 @@ The user is a CS student learning data engineering, ML and AI. Explain what each
 ## Environment and commands
 
 - Use **Python 3.12** (`.venv/`). `hopsworks` has no wheels for Python 3.13.
-- Install with `pip install -r requirements.txt`. Versions are not pinned yet (Day 23). The registry models were pickled with scikit-learn 1.9.1.
+- Install with `pip install -r requirements.txt -c constraints.txt`. All versions are pinned (Day 23); change one only as described in `docs/ci_cd.md`. The registry models were pickled with scikit-learn 1.9.1.
 - Secrets go in `.env`; the template is `.env.example`.
   - Required: `OPENWEATHER_API_KEY`, `AQICN_API_KEY`, `HOPSWORKS_API_KEY`, `GROQ_API_KEY`.
   - Optional: `HOPSWORKS_PROJECT`, `GROQ_MODEL` (default `openai/gpt-oss-20b`), `ALERT_WEBHOOK_URL` (read by `drift_agent`).
@@ -120,24 +122,25 @@ Hourly workflow (Day 22; details: `docs/hourly_workflow.md`):
 - `python -m src.workflow.hourly --mode off|dry-run|collect|live` (add `--plan` to print the stages, `--no-llm`). Without `--mode` it uses `AGENTWEATHER_MODE`, and when that is unset nothing runs.
 - Stages: preflight → `fill_gaps` → collect (`run_pipeline --wait --keep-existing --require-live`) → `graph --incremental` → `retrain` (plan only, and only if drift requested it). `run_forecast` is not called: the graph is the single ledger writer.
 - It retries only temporary errors and never retries the live graph. Logs go to `logs/hourly/<run_id>/`, and the exit code is 1 when any stage failed.
-- On GitHub, scheduled runs are skipped until the repository variable `AGENTWEATHER_MODE` is set. `collect` and `live` start Hopsworks writes (**needs approval**). The workflow installs `requirements-hourly.txt`.
+- On GitHub, scheduled runs are skipped until the repository variable `AGENTWEATHER_MODE` is set. `collect` and `live` start Hopsworks writes (**needs approval**). The workflow installs `requirements-hourly.txt` with `constraints.txt`.
 
 Explainability: `python -m src.explain.explain --offline`
 
-**Offline tests.** These are print-and-assert scripts, not pytest. They make no API or Hopsworks calls and write only to temporary folders. Run each with `python -m <module>`:
-- `src.features.pipeline_test`, `src.features.targets_test`, `src.features.fill_gaps_test`
-- `src.training.training_test`, `src.training.lstm_test`, `src.training.registry_test`, `src.training.retrain_test`
+**Offline tests.** These are print-and-assert scripts, not pytest. They make no API or Hopsworks calls and write only to temporary folders. Run all of them with `python -m src.ci.run_tests` (Day 23: network blocked, API keys emptied; `--only TEXT`, `--jobs N`, `--report-dir DIR`), or one with `python -m <module>`. A new `src/**/*_test.py` file is found automatically:
+- `src.features.pipeline_test`, `src.features.targets_test`, `src.features.fill_gaps_test`, `src.features.fetch_test`, `src.features.feature_store_test`
+- `src.training.training_test`, `src.training.lstm_test`, `src.training.registry_test`, `src.training.retrain_test`, `src.training.inference_test`
 - `src.forecast.forecast_test`, `src.explain.explain_test`
 - `src.agents.alert_test`, `src.agents.report_test`, `src.agents.drift_test`, `src.agents.graph_test`
-- `src.workflow.hourly_test`
+- `src.workflow.hourly_test`, `src.workflow.process_test`
+- `src.ci.ci_test`
 
-There is no linter or CI test workflow yet (Day 23).
+CI (`.github/workflows/ci.yml`, details: `docs/ci_cd.md`) runs on every push and pull request: compile, `ruff check src` (rules E9 and F, `ruff.toml`), a clean install and all offline tests. It gets no secrets and never contacts Hopsworks; keep it separate from the hourly workflow.
 
 ## Feature pipeline architecture
 
 `run_pipeline.run()` runs one hourly step:
 
-1. **Fetch** (`fetch_data.py`): three sources go into one flat dict with prefixed keys: OpenWeather (`ow_*`, weather and air pollution), AQICN (`aqicn_*`) and Open-Meteo (`uv_index`). The timestamp is truncated to the UTC hour. A failed source simply leaves its keys out (`_get_json` returns `None`); it never raises.
+1. **Fetch** (`fetch_data.py`): three sources go into one flat dict with prefixed keys: OpenWeather (`ow_*`, weather and air pollution), AQICN (`aqicn_*`) and Open-Meteo (`uv_index`). The timestamp is truncated to the UTC hour. A failed source simply leaves its keys out (`_get_json` returns `None`); it never raises. AQICN's "-" (no reading) becomes a missing value.
 2. **Fuse** (`fuse.py`): `CORE_PRIORITY` fills the 7 core metrics (`temp, humidity, wind_speed, wind_dir, precip, uv_index, aqi`) from the first source that has a value. AQI falls back to a US-EPA conversion of `ow_pm2_5`. All raw source columns are kept as extra features on purpose, because the sources disagree on PM2.5 and AQI.
 3. **Reindex to schema** (`schema.py` + `feature_store.to_raw_frame`): Hopsworks needs identical columns on every insert, so frames are always reindexed to `RAW_COLUMNS` and cast to float. **If a source starts returning a new field you want to keep, add it to `schema.py`**; otherwise it is silently dropped. Changing the schema needs a new feature group version.
 4. **History + impute** (`impute.py`): the last 72h of raw rows are read back from Hopsworks with a time filter (`HISTORY_HOURS`) and concatenated with the new row. The frame is made strictly hourly (`asfreq("h")`) and `<core>_imputed` flags are set. Then:

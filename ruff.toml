@@ -1,0 +1,6 @@
+# Day 23: code checks for real mistakes only, not style.
+#   E9 = the file does not parse, F = pyflakes (undefined names, unused imports and variables, ...)
+target-version = "py312"
+
+[lint]
+select = ["E9", "F"]

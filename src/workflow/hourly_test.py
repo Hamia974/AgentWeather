@@ -179,7 +179,7 @@ assert 0 < job["timeout-minutes"] <= 60 and job["env"]["RETRAIN_ENABLED"] == "fa
 assert "vars.AGENTWEATHER_MODE != 'off'" in job["if"]                    # scheduled runs are off until enabled
 steps = {s.get("name", s.get("uses")): s for s in job["steps"]}
 assert steps["actions/setup-python@v5"]["with"]["python-version"] == "3.12"
-assert steps["Install dependencies"]["run"] == "pip install -r requirements-hourly.txt"
+assert steps["Install dependencies"]["run"] == "pip install -r requirements-hourly.txt -c constraints.txt"
 run_step = steps["Run hourly stages"]
 assert run_step["run"].startswith("python -m src.workflow.hourly")
 assert steps["Keep logs"]["if"] == "always()"

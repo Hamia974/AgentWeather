@@ -10,7 +10,7 @@ from src.features.fill_gaps import (
     IMPUTED_FLAGS, check_no_overlap, default_end, hour_ranges, hourly_grid, is_live,
     missing_hours, placeholder_hours, plan_gap_fill,
 )
-from src.features.impute import CORE, impute
+from src.features.impute import impute
 from src.features.run_pipeline import rows_to_save
 
 H = pd.Timedelta(hours=1)
@@ -23,7 +23,6 @@ live_hour = T0 + 70 * H                                   # a real AQICN observa
 
 
 def raw_frame(hours, aqi, temp, live=False):
-    n = len(hours)
     df = pd.DataFrame({
         "timestamp": hours, "temp": temp, "humidity": 50.0, "wind_speed": 2.0, "wind_dir": 90.0,
         "precip": 0.0, "uv_index": 1.0, "aqi": aqi,

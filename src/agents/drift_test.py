@@ -262,4 +262,44 @@ backup = [json.loads(line) for line in open(os.path.join(log_dir, d.DRIFT_LOG_BA
 assert len(backup) == 10 and backup[0]["feature_name"] == "temp"     # both runs backed up locally
 print("[ok] drift log persistence")
 
+# 13. the whole check (Day 23): when the evidence cannot be read, nothing is judged and nothing is requested
+from src.training.data import prepare_features
+
+hours = pd.date_range(NOW - pd.Timedelta(hours=1499), NOW, freq="h", tz="UTC")
+base = pd.DataFrame({**{m: rng.normal(10, 2, 1500) for m in ("temp", "humidity", "wind_speed", "precip", "uv_index", "aqi")},
+                     "wind_dir": rng.uniform(0, 360, 1500)}, index=hours.rename("timestamp"))
+from src.features.engineer import add_features
+
+features = prepare_features(add_features(base))
+features.iloc[-168:, features.columns.get_loc("temp")] += 50              # an obvious shift, if it could be judged
+none = {m: None for m in METRICS}
+
+
+def whole_check(**kwargs):
+    run_logger = AgentLogger("t")
+    return d.run_drift_checks(features, none, NOW, run_logger, dry_run=True, **kwargs), run_logger
+
+
+def refuse(*args, **kwargs):
+    raise ConnectionError("Hopsworks is down")
+
+
+result, run_logger = whole_check(offline=True)
+assert {r["status"] for r in result["rows"]} == {"insufficient_data"} and len(result["rows"]) == 16
+assert result["outcome"]["retrain"] is False and result["live_hours"] is None
+assert run_logger.decisions[-1]["decision"] == "drift_check_finished"
+d.read_live_hours = refuse                                                # online, but every read fails
+import src.agents.storage as storage
+import src.forecast.ledger as ledger_module
+
+storage.read_fg_if_exists = ledger_module.read_ledger = refuse
+result, _ = whole_check()
+assert {r["status"] for r in result["rows"]} == {"insufficient_data"} and result["outcome"]["retrain"] is False
+d.read_live_hours = lambda now: hours[-168:]                              # live hours known: the shift is found ...
+result, _ = whole_check()
+found = {r["feature"]: r["status"] for r in result["rows"] if r["drift_type"] == "data"}
+assert found["temp"] == "drift" and found["humidity"] != "drift" and result["live_hours"] == 168
+assert result["outcome"]["retrain"] is False                              # ... but the retrain history is unknown
+print("[ok] whole drift check with unreadable sources")
+
 print("All drift agent checks passed.")

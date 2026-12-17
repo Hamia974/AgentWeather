@@ -250,5 +250,22 @@ final, _ = run(services, dry_run=False, trigger="manual", record_ledger=False)
 assert final["ledger"]["status"] == "disabled" and "write_ledger" not in calls and "read_ledger_keys" not in calls
 print("[ok] forecast ledger node")
 
+# 12. the command line (Day 23): a failed node gives exit code 1, and --dry-run reaches the graph
+real_run_graph, seen = g.run_graph, []
+
+
+def fake_run_graph(services, **kwargs):
+    seen.append(kwargs)
+    return {"steps": ["load_data:ok"], "errors": errors}
+
+
+g.run_graph, g.Services.default = fake_run_graph, classmethod(lambda cls, local=False, incremental=False: None)
+errors = []
+assert g.main(dry_run=True, no_llm=True) == 0 and seen[-1]["dry_run"] is True and seen[-1]["use_llm"] is False
+errors = [{"node": "drift", "error": "ConnectionError: down"}]
+assert g.main(dry_run=True) == 1
+g.run_graph = real_run_graph
+print("[ok] command line exit codes")
+
 print("All graph checks passed.")
 

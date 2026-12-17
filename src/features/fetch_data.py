@@ -56,6 +56,14 @@ def fetch_openweather():
     return data
 
 
+def _number(value):
+    """A float, or None. AQICN sends "-" when a station has no reading."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def fetch_aqicn():
     """Official AQI and pollutants from AQICN (nearest station)."""
     result = _get_json(
@@ -65,9 +73,9 @@ def fetch_aqicn():
     data = {}
     if result and result.get("status") == "ok":
         info = result["data"]
-        data["aqicn_aqi"] = info.get("aqi")
+        data["aqicn_aqi"] = _number(info.get("aqi"))
         for key, value in info.get("iaqi", {}).items():
-            data[f"aqicn_{key}"] = value.get("v")
+            data[f"aqicn_{key}"] = _number(value.get("v"))
     return data
 
 

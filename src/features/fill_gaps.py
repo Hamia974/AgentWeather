@@ -169,7 +169,7 @@ def write_report(plan, start, end, mode, live, path=REPORT_PATH):
         "# Gap recovery report", "",
         f"- Mode: **{mode}**",
         f"- Window: {start:%Y-%m-%d %H:%M} -> {end:%Y-%m-%d %H:%M} UTC ({len(hourly_grid(start, end))} hours)",
-        f"- Source for missing hours: Open-Meteo weather + CAMS air quality (modelled)",
+        "- Source for missing hours: Open-Meteo weather + CAMS air quality (modelled)",
         f"- Live observations in the window (kept unchanged): {len(live)}",
         "", f"## Raw rows to insert into raw_observations: {len(raw)}", *fmt(hour_ranges(raw["timestamp"])),
         "", f"## Feature rows to insert into weather_features: {len(feats)}", *fmt(hour_ranges(feats.index)),
