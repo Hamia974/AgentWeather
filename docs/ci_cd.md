@@ -39,7 +39,7 @@ The guard does not cover libraries that open connections in C code (for example 
 | Retraining | `retrain_test` |
 | Hourly workflow errors | `hourly_test` (fake processes), `process_test` (real processes) |
 | Explainability | `explain_test` |
-| Dashboard | `dashboard_test` |
+| Dashboard | `dashboard_test`, `forecast_page_test` |
 | CI itself, pinned versions, all imports | `ci_test` |
 
 ## Dependencies

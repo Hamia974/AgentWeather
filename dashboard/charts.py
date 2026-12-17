@@ -1,16 +1,19 @@
-"""One hourly Altair chart per metric: the last 24 observed hours, a 'now' line, the next 24 hours.
+"""The Altair charts. They do no calculation on the forecast; they only decide how a metric is drawn.
 
-hourly_chart(rows, metric, now, window, colors) takes the table made by data.chart_rows.
-It does no calculation on the forecast; it only decides how the metric is drawn:
+hourly_chart      observed hours, a line where the forecast starts, forecast hours (rows: data.chart_rows)
+comparison_chart  the forecast on top of the day before, and in a replay of what was observed afterwards
+                  (rows: explore.comparison_rows)
+Every metric has one way of drawing:
   columns for rain (an amount per hour), dots for wind direction (359° and 1° are neighbours, so a
   connecting line would jump), lines for everything else.
 """
 import altair as alt
 import pandas as pd
 
-from dashboard.formatting import METRICS, clock, local
+from dashboard.formatting import METRICS, clock, levels, local
 
 HEIGHT = 190
+TALL = 300                # the one large chart of the Forecast page
 HOVER_WIDTH = 14
 FIXED_DOMAIN = {"humidity": [0, 100], "rain_prob": [0, 100], "wind_dir": [0, 360]}
 # The smallest top of the axis, so that 0.1 mm of rain or a calm hour does not fill the whole chart.
@@ -43,37 +46,87 @@ def _utc_label(ts):
     return f"{local(ts):%Y-%m-%dT%H:%M:%S}Z"
 
 
-def hourly_chart(rows, metric, now, window, colors):
-    """window: (start, end) of the time axis, the same for every chart so that they line up."""
-    title, unit, _ = METRICS[metric]
-    data = rows.dropna(subset=["value"]).copy()
-    data["hour"] = [clock(t) for t in data["time"]]
-    data["source"] = [f"{k} (fallback: same as the day before)" if f else k for k, f in zip(data["kind"], data["fallback"])]
-    data["at"] = wall_clock(data["time"])
-    data = data[["at", "value", "kind", "fallback", "text", "hour", "source"]]
+def _x(window):
+    """The shared time axis. Longer than two days: the weekday is written next to the hour."""
+    long = window[1] - window[0] > pd.Timedelta(hours=48)
+    return alt.X("at:T", title=None, scale=alt.Scale(type="utc", domain=[_utc_label(t) for t in window]),
+                 axis=alt.Axis(format="%a %H:%M" if long else "%H:%M", tickCount=8, labelOverlap=True, grid=False))
 
-    x = alt.X("at:T", title=None, scale=alt.Scale(type="utc", domain=[_utc_label(t) for t in window]),
-              axis=alt.Axis(format="%H:%M", tickCount=8, labelOverlap=True, grid=False))
+
+def _y(metric, values):
     axis = alt.Axis(tickCount=4)
     if metric == "wind_dir":
         axis = alt.Axis(values=[0, 90, 180, 270, 360],
                         labelExpr="{0:'N',90:'E',180:'S',270:'W',360:'N'}[datum.value]")
-    y = alt.Y("value:Q", title=None, scale=alt.Scale(domain=y_domain(metric, data["value"]), nice=False), axis=axis)
+    return alt.Y("value:Q", title=None, scale=alt.Scale(domain=y_domain(metric, values), nice=False), axis=axis)
+
+
+def _prepare(rows):
+    data = rows.dropna(subset=["value"]).copy()
+    data["hour"] = [clock(t) for t in data["time"]]
+    data["source"] = [f"{k} (fallback: same as the day before)" if f else k for k, f in zip(data["kind"], data["fallback"])]
+    data["at"] = wall_clock(data["time"])
+    return data[["at", "value", "kind", "fallback", "text", "hour", "source"]]
+
+
+def _marks(base, metric, x, y, color):
+    if metric == "wind_dir":
+        return [base.mark_circle(size=55, opacity=1).encode(x=x, y=y, color=color)]
+    return [base.mark_line(strokeWidth=2, strokeCap="round", strokeJoin="round").encode(x=x, y=y, color=color),
+            # an hour between two missing hours has no line to either side: the dot keeps it visible
+            base.mark_circle(size=12, opacity=1).encode(x=x, y=y, color=color)]
+
+
+def _fallback_dots(base, x, y, colors):
+    return base.transform_filter("datum.fallback").mark_circle(
+        size=64, opacity=1, stroke=colors["surface"], strokeWidth=2, color=colors["fallback"]).encode(x=x, y=y)
+
+
+def _level_lines(metric, values, x, y, colors):
+    """Dashed lines where the official AQI or UV category changes, only inside the visible range."""
+    low, high = y_domain(metric, values)
+    lines = pd.DataFrame([{"value": start, "label": f"{name} from {start}"} for start, name, _ in levels(metric)
+                          if low < start < high])
+    if lines.empty:
+        return []
+    base = alt.Chart(lines)
+    return [base.mark_rule(color=colors["muted"], strokeDash=[6, 4], strokeWidth=1.5, opacity=0.6).encode(y=y),
+            base.mark_text(align="left", dx=4, dy=-6, color=colors["muted"], fontSize=11).encode(
+                x=alt.value(0), y=y, text="label:N")]
+
+
+def _hover(base, x, tooltip, colors):
+    """The pointer snaps to the nearest hour: a thin visible line, and a wide invisible one that carries the
+    readout (nobody can hold a pointer on a 1-pixel line). Its text is the same as in the cards and table."""
+    nearest = alt.selection_point(nearest=True, on="pointerover", fields=["at"], empty=False, clear="pointerout")
+    return [base.mark_rule(color=colors["axis"]).encode(x=x, opacity=alt.condition(nearest, alt.value(1), alt.value(0))),
+            base.mark_rule(strokeWidth=HOVER_WIDTH, opacity=0).encode(x=x, tooltip=tooltip).add_params(nearest)]
+
+
+def _finish(layers, height, description, colors):
+    return (alt.layer(*layers).properties(height=height, width="container", description=description)
+            .configure(background=colors["surface"], font="system-ui, -apple-system, 'Segoe UI', sans-serif")
+            .configure_view(stroke=None)
+            .configure_axis(labelColor=colors["muted"], gridColor=colors["grid"], domainColor=colors["axis"],
+                            tickColor=colors["axis"], labelFontSize=11, domain=False, ticks=False, labelPadding=6))
+
+
+def hourly_chart(rows, metric, now, window, colors, height=HEIGHT, show_levels=False):
+    """window: (start, end) of the time axis, the same for every chart so that they line up.
+    show_levels: also draw where the AQI or UV category changes."""
+    title, unit, _ = METRICS[metric]
+    data = _prepare(rows)
+    x, y, base = _x(window), _y(metric, data["value"]), alt.Chart(data)
     color = alt.Color("kind:N", legend=None, scale=alt.Scale(domain=["Observed", "Forecast"],
                                                              range=[colors["observed"], colors["forecast"]]))
-    base = alt.Chart(data)
-    layers = []
     if metric == "precip":
-        layers.append(base.mark_bar(size=6, cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(x=x, y=y, color=color))
-    elif metric == "wind_dir":
-        layers.append(base.mark_circle(size=55, opacity=1).encode(x=x, y=y, color=color))
+        layers = [base.mark_bar(size=6, cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(x=x, y=y, color=color)]
     else:
-        layers.append(base.mark_line(strokeWidth=2, strokeCap="round", strokeJoin="round").encode(x=x, y=y, color=color))
-        # an hour between two missing hours has no line to either side: the dot keeps it visible
-        layers.append(base.mark_circle(size=12, opacity=1).encode(x=x, y=y, color=color))
+        layers = _marks(base, metric, x, y, color)
+    if show_levels:
+        layers += _level_lines(metric, data["value"], x, y, colors)
     if data["fallback"].any():
-        layers.append(base.transform_filter("datum.fallback").mark_circle(
-            size=64, opacity=1, stroke=colors["surface"], strokeWidth=2, color=colors["fallback"]).encode(x=x, y=y))
+        layers.append(_fallback_dots(base, x, y, colors))
 
     if window[0] < now < window[1]:  # old data has no forecast to separate
         line = alt.Chart(pd.DataFrame({"at": wall_clock(pd.Series([now])), "label": ["Forecast from here"]}))
@@ -81,18 +134,27 @@ def hourly_chart(rows, metric, now, window, colors):
         layers.append(line.mark_text(align="left", dx=5, dy=-12, baseline="top", color=colors["muted"], fontSize=11).encode(
             x=x, y=alt.value(0), text="label:N"))
 
-    # the pointer snaps to the nearest hour: a thin visible line, and a wide invisible one that carries the
-    # readout (nobody can hold a pointer on a 1-pixel line). Its text is the same as in the cards and table.
-    nearest = alt.selection_point(nearest=True, on="pointerover", fields=["at"], empty=False, clear="pointerout")
-    layers.append(base.mark_rule(color=colors["axis"]).encode(
-        x=x, opacity=alt.condition(nearest, alt.value(1), alt.value(0))))
-    layers.append(base.mark_rule(strokeWidth=HOVER_WIDTH, opacity=0).encode(
-        x=x, tooltip=[alt.Tooltip("text:N", title=title), alt.Tooltip("hour:N", title="Pakistan time"),
-                      alt.Tooltip("source:N", title="Type")]).add_params(nearest))
+    layers += _hover(base, x, [alt.Tooltip("text:N", title=title), alt.Tooltip("hour:N", title="Pakistan time"),
+                               alt.Tooltip("source:N", title="Type")], colors)
+    return _finish(layers, height, f"{title}{f' in {unit}' if unit else ''}: observed hours, then forecast hours", colors)
 
-    described = f"{title}{f' in {unit}' if unit else ''}: the last 24 observed hours and the next 24 forecast hours"
-    return (alt.layer(*layers).properties(height=HEIGHT, width="container", description=described)
-            .configure(background=colors["surface"], font="system-ui, -apple-system, 'Segoe UI', sans-serif")
-            .configure_view(stroke=None)
-            .configure_axis(labelColor=colors["muted"], gridColor=colors["grid"], domainColor=colors["axis"],
-                            tickColor=colors["axis"], labelFontSize=11, domain=False, ticks=False, labelPadding=6))
+
+COMPARED = {"Observed the day before": "observed", "Forecast": "forecast", "Observed afterwards": "afterwards"}
+
+
+def comparison_chart(rows, metric, window, colors, height=TALL):
+    """The same hours of the day on top of each other. One readout lists every line at that hour."""
+    title = METRICS[metric][0]
+    data = _prepare(rows)
+    data["kind"] = rows.dropna(subset=["value"])["kind"].to_numpy()
+    kinds = [k for k in COMPARED if k in set(data["kind"])]
+    x, y, base = _x(window), _y(metric, data["value"]), alt.Chart(data)
+    color = alt.Color("kind:N", legend=None, scale=alt.Scale(domain=kinds, range=[colors[COMPARED[k]] for k in kinds]))
+    layers = _marks(base, metric, x, y, color)
+    if data["fallback"].any():
+        layers.append(_fallback_dots(base, x, y, colors))
+    wide = data.pivot(index=["at", "hour"], columns="kind", values="text").reset_index()
+    layers += _hover(alt.Chart(wide), x, [alt.Tooltip("hour:N", title="Pakistan time"),
+                                          *[alt.Tooltip(f"{k}:N", title=k) for k in kinds]], colors)
+    return _finish(layers, height, f"{title}: the forecast compared with {' and '.join(k.lower() for k in kinds if k != 'Forecast')}",
+                   colors)

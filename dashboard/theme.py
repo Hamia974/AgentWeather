@@ -1,18 +1,18 @@
 """One visual system for the whole dashboard: the colours (light and dark) and the CSS.
 
 Roles, not raw colours, are used everywhere else. Observed values are always grey, forecasts always
-blue, fallback hours always orange. Status colours appear only with a word next to them.
+blue, fallback hours always orange, and in a replay what was observed afterwards is green. Status colours appear only with a word next to them.
 """
 PALETTES = {
     "light": {
         "page": "#f9f9f9", "surface": "#ffffff", "ink": "#191919", "muted": "#666666", "grid": "#e7e7e7",
         "axis": "#c2c2c2", "border": "rgba(11,11,11,0.10)", "observed": "#666666", "forecast": "#257de0",
-        "fallback": "#f47230", "info": "#257de0", "warning": "#fbb315", "error": "#dc3c3d", "good": "#0aac23",
+        "fallback": "#f47230", "afterwards": "#00b894", "info": "#257de0", "warning": "#fbb315", "error": "#dc3c3d", "good": "#0aac23",
     },
     "dark": {
         "page": "#0b0b0b", "surface": "#191919", "ink": "#efefef", "muted": "#9c9c9c", "grid": "#303030",
         "axis": "#474747", "border": "rgba(255,255,255,0.10)", "observed": "#9c9c9c", "forecast": "#338ced",
-        "fallback": "#e76624", "info": "#338ced", "warning": "#fbb315", "error": "#dc3c3d", "good": "#0aac23",
+        "fallback": "#e76624", "afterwards": "#00a888", "info": "#338ced", "warning": "#fbb315", "error": "#dc3c3d", "good": "#0aac23",
     },
 }
 # The six US EPA categories keep their familiar colour order; the name is always written out.
@@ -61,7 +61,7 @@ _RULES = """
 .aw-scale b{position:absolute;top:-4px;width:4px;height:16px;border-radius:2px;background:var(--aw-ink);
   box-shadow:0 0 0 2px var(--aw-surface);transform:translateX(-2px)}
 .aw-ends{display:flex;justify-content:space-between;color:var(--aw-muted);font-size:.75rem;margin-top:.3rem}
-.aw-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.8rem;margin-top:.8rem}
+.aw-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.8rem;margin-top:.8rem}
 .aw-strip .aw-value{font-size:1.1rem}
 .aw-legend{display:flex;flex-wrap:wrap;gap:.3rem 1.2rem;color:var(--aw-ink);font-size:.86rem;margin:.2rem 0}
 .aw-legend span{display:inline-flex;align-items:center;gap:.45rem}
@@ -69,5 +69,17 @@ _RULES = """
 .aw-chart-title{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 .8rem;color:var(--aw-ink);font-weight:600}
 .aw-chart-title small{color:var(--aw-muted);font-weight:400;font-size:.82rem}
 [class*="st-key-card_"]{background:var(--aw-surface)}
-@media (max-width:820px){.aw-now{grid-template-columns:1fr}.aw-cards{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
+.aw-line{display:flex;align-items:baseline;gap:.5rem;color:var(--aw-muted);font-size:.88rem}
+.aw-text{color:var(--aw-ink);font-size:.95rem;line-height:1.5;margin:.2rem 0}
+.aw-cards.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.aw-cards.four .aw-value,.st-key-figures .aw-value{font-size:1.35rem}
+.st-key-figures .aw-strip{grid-template-columns:repeat(3,minmax(0,1fr))}
+.aw-level{display:grid;grid-template-columns:minmax(150px,1.2fr) 6rem 4fr;gap:.3rem .8rem;align-items:baseline;padding:.3rem 0}
+.aw-level .name{display:flex;gap:.5rem;align-items:baseline;font-weight:600;color:var(--aw-ink)}
+.aw-level .count{color:var(--aw-ink);font-variant-numeric:tabular-nums}
+@media (max-width:820px){.aw-now{grid-template-columns:1fr}.aw-cards{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+  .st-key-figures .aw-strip{gap:.4rem}.st-key-figures .aw-card{padding:.6rem .6rem}
+  .st-key-figures .aw-value{font-size:1.05rem}
+  .aw-cards.four{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .aw-level{grid-template-columns:1fr auto}.aw-level .aw-note{grid-column:1/-1}}
 """

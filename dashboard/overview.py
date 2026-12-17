@@ -41,7 +41,7 @@ def _charts(view, colors):
             with column, st.container(border=True, key=f"card_{metric}", height="stretch"):
                 st.html(ui.chart_title(view, metric))
                 if rows[metric]["value"].notna().any():
-                    st.altair_chart(hourly_chart(rows[metric], metric, view.now, view.window, colors), width="stretch",
+                    st.altair_chart(hourly_chart(rows[metric], metric, view.now, view.period(), colors), width="stretch",
                                     theme=None, key=f"chart_{metric}")
                     if metric == "precip" and not rows[metric]["value"].any():
                         st.caption("No rain in any of these hours.")

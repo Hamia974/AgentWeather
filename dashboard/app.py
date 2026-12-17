@@ -4,7 +4,7 @@ Run from the repository root:  streamlit run dashboard/app.py
 Read only: it never writes to Hopsworks, trains or registers models.
 
 This file holds only the page frame: settings, the sidebar, cached loading, and the choice of page.
-A new page (Days 26 and 27) is one module with render(view, colors) and one line in PAGES.
+A new page is one module with render(view, colors) and one line in PAGES.
 """
 import sys
 from pathlib import Path
@@ -17,11 +17,11 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from dashboard import components as ui  # noqa: E402
-from dashboard import data, overview, theme  # noqa: E402
+from dashboard import data, forecast_page, overview, theme  # noqa: E402
 from dashboard.formatting import local  # noqa: E402
 from src.agents.alert_rules import LOCAL_TZ  # noqa: E402
 
-PAGES = {"Overview": overview.render}
+PAGES = {"Overview": overview.render, "Forecast": forecast_page.render}
 
 
 # A failed live read raises, and Streamlit does not cache exceptions: the next visit tries again.
@@ -68,9 +68,8 @@ def pick_moment():
 
 
 def sidebar():
-    """Returns (page, mode, moment to replay)."""
+    """Returns (mode, moment to replay)."""
     with st.sidebar:
-        page = st.radio("Page", list(PAGES)) if len(PAGES) > 1 else next(iter(PAGES))
         modes = list(data.MODES)
         mode = st.radio("Data", modes, index=modes.index(data.default_mode()), format_func=data.MODES.get,
                         captions=["Recorded data from this computer, at a past moment you choose",
@@ -79,16 +78,19 @@ def sidebar():
         if mode == "live" and st.button("Refresh", width="stretch"):
             live_features.clear()
             live_engine.clear()
-    return page, mode, moment
+    return mode, moment
 
 
 def main():
     st.set_page_config(page_title="AgentWeather Lahore", page_icon=":material/partly_cloudy_day:", layout="wide")
     colors = theme.palette(st.context.theme.type)
     st.html(theme.css(colors))
-    page, mode, moment = sidebar()
+    mode, moment = sidebar()
     view = data.build_view(mode, SOURCES, as_of=moment)
     st.html(ui.header(view))
+    # in the page and not in the sidebar, which is closed on a phone
+    page = st.segmented_control("Page", list(PAGES), default="Overview", required=True, key="page",
+                                label_visibility="collapsed")
     if view.notices:
         st.html(ui.notices(view))
     PAGES[page](view, colors)

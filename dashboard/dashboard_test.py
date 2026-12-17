@@ -3,8 +3,6 @@ whole page run by Streamlit's own test tool. No Hopsworks, no browser; works wit
 Run: python -m dashboard.dashboard_test
 """
 import ast
-import contextlib
-import io
 import os
 import re
 import tempfile
@@ -13,56 +11,16 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.dummy import DummyRegressor
-from sklearn.linear_model import LogisticRegression
 
 from dashboard import charts, data, demo, theme
 from dashboard import components as ui
 from dashboard import formatting as fmt
+from dashboard.test_doubles import ENGINE, MODELS, NEWEST, TABLE, Registry, quiet, unavailable, view_of
 from src.agents.alert_rules import AQI_CATEGORIES
 from src.forecast.inference import InferenceEngine
-from src.training.champions import ESTIMATOR_KEYS, METRICS, make_bundle
-from src.training.data import feature_columns
+from src.training.champions import METRICS
 
-# ---------- test doubles ----------
-cols = feature_columns()
-zeros = pd.DataFrame(np.zeros((4, len(cols))), columns=cols)
-MODELS = {m: (2, make_bundle(m, "random_forest", {k: DummyRegressor(strategy="constant", constant=0.1).fit(zeros, [0] * 4)
-                                                  for k in ESTIMATOR_KEYS[m]}, cols, {"trained_at": "2026-01-01 00:00 UTC"}))
-          for m in METRICS if m != "rain_prob"}
-MODELS["rain_prob"] = (2, make_bundle("rain_prob", "ridge", {
-    "rain_prob": LogisticRegression().fit(zeros, [0, 1, 0, 1])}, cols))
-
-
-class Registry:
-    def __init__(self, **changes):
-        self.models = {**MODELS, **changes}
-
-    def latest(self, metric):
-        return self.models[metric]
-
-
-def quiet(fn, *args, **kwargs):
-    with contextlib.redirect_stdout(io.StringIO()):
-        return fn(*args, **kwargs)
-
-
-def unavailable(reason="Hopsworks could not be reached"):
-    def read():
-        raise data.SourceUnavailable(reason)
-    return read
-
-
-ENGINE = quiet(InferenceEngine, Registry())
-TABLE = demo.demo_features(hours=200, now=pd.Timestamp("2026-06-10T09:00", tz="UTC"))   # stands in for real rows
-NEWEST = TABLE.index.max()
 COLORS = theme.palette("light")
-
-
-def view_of(table=TABLE, mode="replay", engine=ENGINE, **kwargs):
-    sources = data.Sources(live_features=lambda: table, live_engine=lambda: engine,
-                           saved_features=lambda: table, saved_engine=lambda: engine)
-    return quiet(data.build_view, mode, sources, **kwargs)
 
 
 def titles(view):
@@ -148,7 +106,7 @@ assert v.notices[0].level == "error" and v.notices[0].title == "The data is old"
 assert "The forecast is hidden" in titles(v) and data.forecast_table(v.result).empty
 assert all(data.forecast_range(v, m) is None for m in METRICS)
 assert set(data.chart_rows(v, "temp")["kind"]) == {"Observed"} and len(data.chart_rows(v, "temp")) == 24
-assert v.window == (NEWEST - pd.Timedelta(hours=24), NEWEST)
+assert v.period() == (NEWEST - pd.Timedelta(hours=24), NEWEST)
 html = page(v)
 assert "Last known conditions" in html and "Current conditions" not in html and "The next 24 hours" not in html
 assert "Random forest" not in html and "8 of 8 ready" in html and "No forecast available" in html and "var(--aw-error)" in html
@@ -254,7 +212,7 @@ assert charts.y_domain("rain_prob", [5]) == [0, 100] and charts.y_domain("temp",
 assert charts.y_domain("aqi", [0, 5])[0] == 0 and charts.y_domain("temp", [-3, 4])[0] < -3
 v = view_of(engine=quiet(InferenceEngine, Registry(temp=None)))
 for metric in METRICS:
-    spec = charts.hourly_chart(data.chart_rows(v, metric), metric, v.now, v.window, COLORS).to_dict()
+    spec = charts.hourly_chart(data.chart_rows(v, metric), metric, v.now, v.period(), COLORS).to_dict()
     marks = [layer["mark"]["type"] for layer in spec["layer"]]
     assert marks[0] == {"precip": "bar", "wind_dir": "circle"}.get(metric, "line")
     axis = spec["layer"][0]["encoding"]["x"]["scale"]
@@ -266,7 +224,7 @@ for metric in METRICS:
     hover = spec["layer"][-1]
     assert hover["mark"]["strokeWidth"] >= 10 and [t["field"] for t in hover["encoding"]["tooltip"]] == ["text", "hour", "source"]
 old = view_of(mode="live", now=late)
-assert "Forecast from here" not in str(charts.hourly_chart(data.chart_rows(old, "aqi"), "aqi", old.now, old.window, COLORS).to_dict())
+assert "Forecast from here" not in str(charts.hourly_chart(data.chart_rows(old, "aqi"), "aqi", old.now, old.period(), COLORS).to_dict())
 assert [round(ui.aqi_marker(a), 1) for a in (-5, 0, 50, 100, 250, 500, 900)] == [0, 0, 16.7, 33.3, 75, 100, 100]
 assert set(theme.PALETTES["light"]) == set(theme.PALETTES["dark"]) and theme.palette(None) == theme.PALETTES["light"]
 assert "<script>" not in ui.card("<script>", "<script>", "<script>", "<script>", "<script>")
@@ -275,12 +233,12 @@ print("[ok] charts and components")
 # 8. the dashboard has no forecasting, training, writing or model-loading code of its own
 used, imported = set(), set()
 for path in Path("dashboard").glob("*.py"):
-    if path.name.endswith("_test.py"):
+    if path.name.endswith("_test.py") or path.name == "test_doubles.py":
         continue
     tree = ast.parse(path.read_text(encoding="utf-8"))
     used |= {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)} | {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
     imported |= {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-    if path.name not in ("app.py", "overview.py"):
+    if path.name not in ("app.py", "overview.py", "forecast_page.py"):
         assert "streamlit" not in {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}, path
 assert not used & {"insert_rows", "write_features", "write_raw", "write_ledger", "register", "fit", "joblib", "make_forecast",
                    "future_curve", "to_csv", "load_features_incremental", "load_features_any"}, used

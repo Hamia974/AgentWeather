@@ -8,7 +8,7 @@ AgentWeather is an agentic weather and air-quality forecasting system for Lahore
 
 The system forecasts 8 outputs 24 hours ahead: `aqi`, `temp`, `precip`, `rain_prob` (stored as 0–1, shown as %), `humidity`, `uv_index`, `wind_speed` and `wind_dir`. Keep these metric definitions.
 
-Built so far (Days 2–25):
+Built so far (Days 2–26):
 - the hourly feature pipeline and a 2-year backfill;
 - EDA;
 - five model families compared;
@@ -22,12 +22,12 @@ Built so far (Days 2–25):
 - the hourly GitHub Actions workflow and its runner `src/workflow/hourly.py`, inactive until `AGENTWEATHER_MODE` is set (Day 22);
 - the CI workflow, the offline test runner and pinned dependencies (Day 23);
 - the reusable inference layer `src/forecast/inference.py` (Day 24);
-- the Streamlit dashboard foundation in `dashboard/` (Day 25).
+- the Streamlit dashboard in `dashboard/`: the Overview page (Day 25) and the Forecast page (Day 26).
 
 **Hopsworks writes are blocked (since 2026-12-13).** The `raw_observations` v2 materialization job fails inside Hudi's `column_stats` metadata ("Index 9 out of bounds for length 7"). Hopsworks support has been contacted. Until they confirm a fix, do not run `collect`, `live`, `run_pipeline` or `fill_gaps --apply`, and do not set `AGENTWEATHER_MODE`. Reads work. Details: `docs/progress.md`, Day 22 follow-up.
 
 Not built yet:
-- the dashboard pages of Days 26 and 27 (more forecast detail, agents and model monitoring) and its deployment;
+- the dashboard page of Day 27 (agents and model monitoring) and its deployment;
 - notebooks (`notebooks/` is empty).
 
 ## Roadmap and status
@@ -55,10 +55,10 @@ The full objectives and deliverables for every day are in **`docs/progress.md`, 
 | 21 | Automated retraining (`src/training/retrain.py`) | Completed (disabled; live training and registration not exercised) |
 | 22 | Hourly GitHub Actions workflow (`.github/workflows/hourly_pipeline.yml`, `src/workflow/hourly.py`) | Completed (manual `dry-run` passed on GitHub; `collect` blocked by the Hopsworks issue) |
 | 23 | CI/CD, pinned dependencies, clean-install check (`.github/workflows/ci.yml`, `src/ci/`) | Completed |
-| 24 | Reusable inference layer (`src/forecast/inference.py`) | Completed (Hopsworks model source not exercised) |
-| 25 | Streamlit dashboard foundation (`dashboard/`) | Completed (a successful live read not exercised) |
-| 26 | Forecast dashboard | **Next** |
-| 27 | Agent and model monitoring dashboard | Planned |
+| 24 | Reusable inference layer (`src/forecast/inference.py`) | Completed (Hopsworks model source verified on Day 26) |
+| 25 | Streamlit dashboard foundation (`dashboard/`) | Completed (live read verified on Day 26) |
+| 26 | Forecast dashboard (`dashboard/forecast_page.py`, `explore.py`) | Completed |
+| 27 | Agent and model monitoring dashboard | **Next** |
 | 28 | Dashboard deployment | Planned |
 | 29 | Complete system testing | Planned |
 | 30 | Final documentation and demonstration | Planned |
@@ -127,7 +127,7 @@ Hourly workflow (Day 22; details: `docs/hourly_workflow.md`):
 - It retries only temporary errors and never retries the live graph. Logs go to `logs/hourly/<run_id>/`, and the exit code is 1 when any stage failed.
 - On GitHub, scheduled runs are skipped until the repository variable `AGENTWEATHER_MODE` is set. `collect` and `live` start Hopsworks writes (**needs approval**). The workflow installs `requirements-hourly.txt` with `constraints.txt`.
 
-Dashboard (Day 25, read only; details: `docs/dashboard.md`): `streamlit run dashboard/app.py`. `AGENTWEATHER_DASHBOARD_MODE=replay|live|demo` sets the first mode (default: saved data, else demo).
+Dashboard (Days 25–26, read only; details: `docs/dashboard.md`): `streamlit run dashboard/app.py`. `AGENTWEATHER_DASHBOARD_MODE=replay|live|demo` sets the first mode (default: saved data, else demo).
 
 Explainability: `python -m src.explain.explain --offline`
 
@@ -138,7 +138,7 @@ Explainability: `python -m src.explain.explain --offline`
 - `src.agents.alert_test`, `src.agents.report_test`, `src.agents.drift_test`, `src.agents.graph_test`
 - `src.workflow.hourly_test`, `src.workflow.process_test`
 - `src.ci.ci_test`
-- `dashboard.dashboard_test`
+- `dashboard.dashboard_test`, `dashboard.forecast_page_test`
 
 CI (`.github/workflows/ci.yml`, details: `docs/ci_cd.md`) runs on every push and pull request: compile, `ruff check src dashboard` (rules E9 and F, `ruff.toml`), a clean install and all offline tests. It gets no secrets and never contacts Hopsworks; keep it separate from the hourly workflow.
 
@@ -201,9 +201,12 @@ CI (`.github/workflows/ci.yml`, details: `docs/ci_cd.md`) runs on every push and
 
 ## Dashboard
 
-`dashboard/` (Day 25): `app.py` (frame, sidebar, caching) → `data.build_view(mode)` → `View` → `overview.render(view, colors)`.
+`dashboard/` (Days 25–26): `app.py` (frame, sidebar, caching, page choice) → `data.build_view(mode)` → `View` → `overview.render` or `forecast_page.render(view, colors)`.
 - Forecasts come only from `InferenceEngine.predict`. Do not add forecasting, model loading or writes to the dashboard (its test checks this).
-- Keep `data.py`, `formatting.py`, `charts.py` and `components.py` free of Streamlit, so they can be tested.
+- Keep `data.py`, `explore.py`, `formatting.py`, `charts.py` and `components.py` free of Streamlit, so they can be tested. Page calculations belong in `explore.py`.
+- `View.outcome` (replay only) holds what was observed after the chosen time. Never mix it into `View.observed` or give it to a model.
+- Do not compare AQICN station readings with CAMS estimates: use `explore.same_source` and `aqi_sources`.
+- Model errors come only from the model file (`evaluation` in the inference result). Show "Not recorded" when there are none.
 - Never present demo, replayed, old or imputed values as current observations. `View.source` is what is really shown; `View.mode` is what the visitor chose.
 - Live reads go through `data.with_deadline` (120 s): a Hopsworks login can hang for many minutes without a network.
 - A new page is a module with `render(view, colors)` plus one line in `PAGES` (`app.py`).

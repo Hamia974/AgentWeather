@@ -52,6 +52,9 @@ class View:
     result: object                   # inference.ForecastResult
     observed: pd.DataFrame           # hourly, UTC, NaN where nothing was observed
     notices: list = field(default_factory=list)
+    # replay only: what was observed in the 24 hours after `now`. Never mixed into `observed`.
+    outcome: pd.DataFrame = field(default_factory=lambda: _no_observations())
+    station: pd.Series = field(default_factory=lambda: pd.Series(dtype=bool))  # see station_hours()
 
     @property
     def newest(self):
@@ -74,13 +77,12 @@ class View:
         recent = self.observed[self.observed.index > self.now - pd.Timedelta(hours=HISTORY_HOURS)]
         return int(recent.notna().any(axis=1).sum())
 
-    @property
-    def window(self):
-        """(start, end) of the charts: the last 24 observed hours, then the forecast when there is one.
-        Old data keeps its own last 24 hours; otherwise the charts would be empty."""
+    def period(self, past=HISTORY_HOURS, ahead=HORIZON_HOURS):
+        """(start, end) of a chart: `past` observed hours, then `ahead` forecast hours when there is a forecast.
+        Old data keeps its own last hours; otherwise the charts would be empty."""
         until = self.newest.name if self.newest is not None and self.is_stale else self.now
-        end = self.now + pd.Timedelta(hours=HORIZON_HOURS) if self.result.usable else until
-        return until - pd.Timedelta(hours=HISTORY_HOURS), end
+        end = self.now + pd.Timedelta(hours=ahead) if self.result.usable else until
+        return until - pd.Timedelta(hours=past), end
 
     @property
     def badge(self):
@@ -187,6 +189,10 @@ def default_mode(path=CACHE_PATH):
 
 
 # ---------- preparation ----------
+def _no_observations():
+    return pd.DataFrame(columns=OBSERVED, index=pd.DatetimeIndex([], tz="UTC"), dtype=float)
+
+
 def recent_rows(features, now, hours=CONTEXT_HOURS):
     """The last `hours` before the newest row that is not after `now` (also when that row is old)."""
     past = features[features.index <= now]
@@ -198,13 +204,31 @@ def observed_history(features, now):
     try:
         frame, _ = validate_features(features, now, columns=[])
     except FeatureError:
-        return pd.DataFrame(columns=OBSERVED, index=pd.DatetimeIndex([], tz="UTC"), dtype=float)
+        return _no_observations()
     observed = frame[OBSERVED].copy()
     for metric in OBSERVED:
         flag = f"{metric}_imputed"
         if flag in frame.columns:
             observed.loc[_as_bool(frame[flag]), metric] = np.nan
     return observed.asfreq("h") if (observed.index == observed.index.floor("h")).all() else observed
+
+
+def observed_afterwards(features, now):
+    """Replay: the observations of the 24 hours after `now`, to compare a past forecast with reality."""
+    later = features[(features.index > now) & (features.index <= now + pd.Timedelta(hours=HORIZON_HOURS))]
+    return observed_history(later, now + pd.Timedelta(hours=HORIZON_HOURS)) if len(later) else _no_observations()
+
+
+def station_hours(features):
+    """True for hours whose AQI is the AQICN station reading, False for a model estimate (CAMS, or a PM2.5
+    conversion). The two can differ by 100 points at the same hour, so they must not be compared.
+    Recovered hours can hold a filled-in aqicn_aqi, so the test is that both columns agree.
+    Empty when the table does not have the station column (demo data)."""
+    if "aqicn_aqi" not in features.columns:
+        return pd.Series(dtype=bool)
+    station = pd.to_numeric(features["aqicn_aqi"], errors="coerce")
+    same = pd.to_numeric(features["aqi"], errors="coerce") == station
+    return same[~same.index.duplicated(keep="last")]
 
 
 def forecast_table(result):
@@ -218,14 +242,15 @@ def forecast_table(result):
     return values.join(fallback.add_suffix("_fallback")).sort_index()
 
 
-def chart_rows(view, metric):
+def chart_rows(view, metric, past=HISTORY_HOURS, ahead=HORIZON_HOURS):
     """Long table for one chart: time, value (display unit), kind (Observed | Forecast), fallback, text."""
-    rows = []
+    rows, (start, end) = [], view.period(past, ahead)
     if metric in view.observed.columns:
-        history = view.observed.loc[view.observed.index > view.window[0], metric]
+        history = view.observed.loc[view.observed.index > start, metric]
         rows += [(t, v, "Observed", False) for t, v in history.items()]
     table = forecast_table(view.result)
     if metric in table.columns:
+        table = table[table.index <= end]
         rows += [(t, v, "Forecast", bool(f)) for t, v, f in
                  zip(table.index, table[metric], table[f"{metric}_fallback"])]
     frame = pd.DataFrame(rows, columns=["time", "value", "kind", "fallback"])
@@ -248,18 +273,13 @@ def hourly_table(view):
     """The numbers behind all charts as text, for the table tab. '*' marks a fallback value."""
     columns = list(fmt.METRICS)
     out = []
-    for t, row in view.observed[view.observed.index > view.window[0]].iterrows():
+    for t, row in view.observed[view.observed.index > view.period()[0]].iterrows():
         out.append({"Hour (Pakistan)": fmt.clock(t), "Type": "Observed",
-                    **{_heading(m): fmt.number(m, row.get(m)) for m in columns}})
+                    **{fmt.heading(m): fmt.number(m, row.get(m)) for m in columns}})
     for t, row in forecast_table(view.result).iterrows():
         out.append({"Hour (Pakistan)": fmt.clock(t), "Type": "Forecast",
-                    **{_heading(m): fmt.number(m, row[m]) + ("*" if row[f"{m}_fallback"] else "") for m in columns}})
+                    **{fmt.heading(m): fmt.number(m, row[m]) + ("*" if row[f"{m}_fallback"] else "") for m in columns}})
     return pd.DataFrame(out)
-
-
-def _heading(metric):
-    title, unit, _ = fmt.METRICS[metric]
-    return f"{title} ({unit})" if unit and unit not in title else title
 
 
 # ---------- notices ----------
@@ -299,10 +319,8 @@ def build_notices(view, problem=""):
                             f"{HORIZON_HOURS} hours can be forecast."))
     elif result.status == "degraded":
         notes.extend(_fallback_notices(result))
-    if view.mode == "replay" and view.source == "saved" and _in_training_period(view):
-        notes.append(Notice("info", "The models already know this period",
-                            "They were trained on data that includes this time, so the forecast can look "
-                            "better than a real one."))
+    if view.mode == "replay" and view.source == "saved":
+        notes.extend(_model_period_notices(view))
     return sorted(notes, key=lambda n: LEVELS.index(n.level))
 
 
@@ -323,11 +341,26 @@ def _fallback_notices(result):
                             "Some hours repeat the value of the day before. They are marked in the charts.")]
 
 
-def _in_training_period(view):
-    trained = [pd.to_datetime(str(s["trained_at"]).replace(" UTC", ""), utc=True, errors="coerce")
-               for s in view.result.models.values() if s.get("trained_at")]
-    trained = [t for t in trained if pd.notna(t)]
-    return bool(trained) and view.now < max(trained)
+def _latest(texts):
+    """The latest of some dates written as text, or None."""
+    times = pd.to_datetime([str(t).replace(" UTC", "") for t in texts if t], utc=True, errors="coerce").dropna()
+    return times.max() if len(times) else None
+
+
+def _model_period_notices(view):
+    """A replayed forecast looks better than a real one when the models learned from that period
+    (training), or were chosen with it (validation). Bundles without these dates: use the training day."""
+    models = [s for s in view.result.models.values() if s.get("trained_at")]
+    made = _latest(s["trained_at"] for s in models)
+    learned = _latest((s.get("evaluation") or {}).get("train_range", "").split(" to ")[-1] for s in models)
+    if made is None or view.now >= made:
+        return []
+    if learned is not None and view.now > learned + pd.Timedelta(days=2):  # the last day, and its 24 h target
+        return [Notice("info", "The models were tested on this period",
+                       "They did not learn from it, but they were selected with it, so the forecast can look slightly "
+                       "better than a real one.")]
+    return [Notice("info", "The models already know this period",
+                   "They were trained on data that includes this time, so the forecast can look better than a real one.")]
 
 
 # ---------- the one entry point ----------
@@ -338,7 +371,7 @@ def build_view(mode, sources=None, as_of=None, now=None):
         raise ValueError(f"unknown mode {mode!r}")
     sources = sources or Sources()
     now = pd.Timestamp.now(tz="UTC") if now is None else pd.Timestamp(now)
-    problem, source, features, engine = "", "demo", None, None
+    problem, source, features, engine, outcome = "", "demo", None, None, _no_observations()
 
     if mode == "live":
         try:
@@ -350,14 +383,16 @@ def build_view(mode, sources=None, as_of=None, now=None):
             features, source = sources.saved_features(), "saved"
             if mode == "replay":
                 now = features.index.max() if as_of is None else pd.Timestamp(as_of)
+                outcome = observed_afterwards(features, now)
         except SourceUnavailable as error:
             problem = f"{problem} and {error}" if problem else str(error)
     if source == "demo":
         features, now = demo.demo_features(), demo.DEMO_NOW
 
+    station = station_hours(features)
     features = recent_rows(features, now)
     engine = engine or sources.saved_engine()
     result = engine.predict(features, now=now, data_source=source)
-    view = View(mode, source, now, result, observed_history(features, now))
+    view = View(mode, source, now, result, observed_history(features, now), outcome=outcome, station=station)
     view.notices = build_notices(view, problem)
     return view

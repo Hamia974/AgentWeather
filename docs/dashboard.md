@@ -1,6 +1,6 @@
-# Dashboard (Day 25)
+# Dashboard (Days 25–26)
 
-A Streamlit page that shows Lahore's weather and air quality, how far the data can be trusted, and the next 24 hours for all 8 metrics. It only reads: it never writes to Hopsworks, trains or registers models.
+A Streamlit app with two pages. **Overview** (Day 25) shows Lahore's weather and air quality, how far the data can be trusted, and the next 24 hours for all 8 metrics. **Forecast** (Day 26) explores one metric in detail. It only reads: it never writes to Hopsworks, trains or registers models.
 
 ## Run it
 
@@ -22,11 +22,13 @@ The visitor chooses in the sidebar. A coloured badge and a notice at the top alw
 | **Demo data** | Invented numbers from `dashboard/demo.py`, dated 15 January 2025 | `models/registry_upload/`, if present | No |
 
 - **Default:** saved data when the file exists, otherwise the demo. `AGENTWEATHER_DASHBOARD_MODE` (`replay`, `live` or `demo`) changes it.
-- **Replay** uses only rows up to the chosen hour, so it shows what the system would have shown then. A notice appears when the models were trained on that period, because the forecast then looks better than a real one.
+- **Replay** uses only rows up to the chosen hour, so it shows what the system would have shown then. A notice appears when the models were trained on that period (the forecast then looks better than a real one) or were chosen with it (the validation period, July to December 2026).
 - **Live falls back** to saved data, and then to the demo, when Hopsworks cannot be used. Each read stops after 120 seconds, because the Hopsworks client can wait for many minutes when the network is down. Results are cached: features 15 minutes, models 6 hours. "Refresh" reads again.
 - **Without models** (a fresh clone) every forecast is a labelled fallback.
 
-## What the page shows
+The page choice is under the title, so it is also visible on a phone, where the sidebar is closed.
+
+## The Overview page
 
 1. **Notices**, most serious first: old data, live data not available, forecast hidden, simplified forecast, replay or demo.
 2. **Conditions:** AQI with its category, advice and scale; temperature, humidity, wind speed and direction, precipitation, chance of rain, UV index. The title says "Current" only for live data less than 3 hours old.
@@ -34,7 +36,30 @@ The visitor chooses in the sidebar. A coloured badge and a notice at the top alw
 4. **Hourly charts** for 8 metrics: the last 24 observed hours in grey, the forecast in blue, a line where the forecast starts, and orange dots for fallback hours. Each chart names its model. The **Table** tab has the same numbers.
 5. **Models and data checks:** the newest forecast, model, status and training date of each metric, and problems found in the data.
 
-Rules for honest numbers:
+## The Forecast page
+
+Choose one metric, how far ahead to look (6, 12 or 24 h) and how many observed hours to show (none, 24 or 72 h).
+
+1. **Status line:** last observation, freshness, hours covered.
+2. **What it is:** name, unit, a plain description, and a badge: model forecast, fallback, or a mix. A fallback is explained in words.
+3. **Key figures** for the chosen period: next hour, highest and lowest with their hour. Rain shows the total, chance of rain the number of likely hours, wind direction the prevailing direction.
+4. **Tabs:**
+   - *Timeline:* observed and forecast. AQI and UV have lines where a category starts. Rain is shown together with its chance, and wind speed with wind direction, as two charts (never two scales in one chart).
+   - *Compare with the day before:* the forecast against the observation 24 hours earlier. In replay it also shows what was **observed afterwards**, and how far the forecast was off compared with the simple rule "same as the day before".
+   - *Hourly values:* the same numbers as a table.
+5. **What this means for you** (AQI, UV): forecast hours per category with the advice, and the full scale.
+6. **One hour in detail:** a slider shows all 8 metrics at one forecast hour.
+7. **The model behind this forecast:** type, version, training data, and the average error measured when the model was made.
+
+Where its numbers come from, and what it does not claim:
+- **Model errors** are read from the model file (`InferenceEngine`, field `evaluation`). When a file has none, the card says "Not recorded". They were measured on past Open-Meteo and CAMS data, and the page says so.
+- **"Observed afterwards"** exists only in replay. It is kept in `View.outcome`, apart from the observations known at the chosen time, and is never given to a model.
+- **AQI has two sources:** the AQICN station and the CAMS model, which can differ by 60 points or more in the same hour. The page says how many hours came from each. The check against later observations leaves out every hour where the source is not the same as 24 hours before, and says how many it left out.
+- **One day is not an evaluation.** The comparison describes the chosen day only.
+- The health advice is general information, not medical advice.
+
+## Rules for honest numbers
+
 - A missing or filled-in (imputed) value is shown as "–" and as a gap in the chart, never as 0 or as an observation.
 - Chance of rain is a forecast and has the label "Forecast": it cannot be observed.
 - The forecast is hidden when the newest data is more than 3 hours old or fewer than 18 of the next 24 hours can be forecast (`result.usable`, Day 24).
@@ -46,17 +71,24 @@ Rules for honest numbers:
 |---|---|
 | `app.py` | Entry point: settings, sidebar, caching, choice of page |
 | `overview.py` | The Overview page: the order of the sections |
+| `forecast_page.py` | The Forecast page: its controls and the order of its sections |
+| `explore.py` | The calculations of the Forecast page: figures, comparisons, AQI sources, categories, model facts (no Streamlit) |
 | `components.py` | Cards, notices, titles; returns HTML, loads nothing |
-| `charts.py` | One Altair chart per metric |
+| `charts.py` | The hourly chart of a metric and the comparison chart |
 | `data.py` | Sources, fallbacks, observed history, forecast table, notices; `build_view()` returns a `View` |
 | `formatting.py` | Values, units, times and reasons as text |
 | `theme.py`, `.streamlit/config.toml` | Colours (light and dark) and spacing |
 | `demo.py` | The invented demo table |
+| `test_doubles.py` | Small stand-in models and tables, used only by the tests |
 
 Forecasts come from `InferenceEngine.predict` (`src/forecast/inference.py`). The dashboard has no forecasting or model-loading code; its test checks that.
 
-**To add a page (Days 26 and 27):** write a module with `render(view, colors)` and add one line to `PAGES` in `app.py`. The sidebar then shows the page choice.
+**To add a page (Day 27):** write a module with `render(view, colors)` and add one line to `PAGES` in `app.py`. The page choice then shows it.
 
 ## Tests
 
-`python -m dashboard.dashboard_test` (offline, also part of `python -m src.ci.run_tests`). It checks formatting, missing and invalid values, old data, fallbacks, every source and a hanging connection, the chart definitions, and runs the real page in all three modes with Streamlit's test tool.
+Both are offline and part of `python -m src.ci.run_tests`.
+
+`python -m dashboard.dashboard_test` checks formatting, missing and invalid values, old data, fallbacks, every source and a hanging connection, the chart definitions, and runs the real page in all three modes with Streamlit's test tool.
+
+`python -m dashboard.forecast_page_test` checks the calculations of the Forecast page (right hour, wind direction around north, AQI sources, replay outcome), missing values, fallbacks and old data, that model facts come only from the model file, the comparison chart, and the real page for all 8 metrics.

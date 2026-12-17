@@ -118,9 +118,11 @@ The same result from `to_dict()`, shortened:
   "curve": {"temp": [{"target_time": "2026-12-13T09:00:00+00:00", "value": 18.31, "fallback": false}]},
   "issues": [],
   "models": {"temp": {"status": "ok", "model_type": "ridge", "version": null, "n_features": 41,
-                      "trained_at": "2026-12-04 12:59 UTC", "detail": ""}}
+                      "trained_at": "2026-12-04 12:59 UTC", "detail": "", "evaluation": {}}}
 }
 ```
+
+`evaluation` (Day 26) holds what the model file records about its own test: `train_range`, `val_range`, `rmse`, `mae`, `naive_rmse`, and `auc` for `rain_prob`. A value that is missing or not finite is left out, and nothing is calculated or guessed. It is shortened to `{}` above.
 
 ## Change in the shared forecast functions
 

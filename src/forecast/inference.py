@@ -95,6 +95,16 @@ def check_bundle(metric, bundle):
     return problems
 
 
+def stored_evaluation(info):
+    """What select_best.py saved about the model's validation: training and validation period, errors of the
+    model and of the naive rule. Only what is really in the bundle; nothing is calculated or assumed."""
+    scores = info.get("val_scores") or {}
+    found = {"train_range": info.get("train_range"), "val_range": info.get("val_range"),
+             "rmse": _number(scores.get("rmse")), "mae": _number(scores.get("mae")), "auc": _number(scores.get("auc")),
+             "naive_rmse": _number(info.get("naive_rmse"))}
+    return {k: v for k, v in found.items() if v is not None}
+
+
 class _VerifiedRegistry:
     """Wraps a registry so load_champions() only receives verified bundles.
     self.status keeps, for every metric, what was loaded or why it was refused."""
@@ -104,7 +114,8 @@ class _VerifiedRegistry:
 
     def latest(self, metric):
         status = self.status[metric] = {"status": "missing", "model_type": None, "version": None,
-                                        "n_features": None, "trained_at": None, "detail": "no model in the registry"}
+                                        "n_features": None, "trained_at": None, "evaluation": {},
+                                        "detail": "no model in the registry"}
         try:
             with warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter("always")
@@ -125,6 +136,7 @@ class _VerifiedRegistry:
         version_warning = [str(w.message).split(". ")[0] for w in caught if "InconsistentVersion" in w.category.__name__]
         status.update(status="ok" if useful else "not_better_than_naive", model_type=bundle["model_type"],
                       n_features=len(bundle["feature_columns"]), trained_at=info.get("trained_at"),
+                      evaluation=stored_evaluation(info),
                       detail=version_warning[0] if version_warning else "")
         return champion
 

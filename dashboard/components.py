@@ -1,11 +1,11 @@
 """The building blocks of a page. Each function returns HTML; none loads data or forecasts.
 
-Returning text (instead of drawing directly) keeps them testable and reusable for the pages of
-Days 26 and 27. Every value that comes from data goes through html.escape.
+Returning text (instead of drawing directly) keeps them testable and reusable on every page. Every value that comes from data goes through html.escape.
 """
 from html import escape
 
 from dashboard import formatting as fmt
+from dashboard.charts import COMPARED
 from dashboard.data import HISTORY_HOURS, OBSERVED, forecast_range
 from dashboard.theme import AQI_COLORS
 from src.forecast.forecast import HORIZON_HOURS
@@ -158,7 +158,8 @@ def data_status(view):
 
 def chart_legend(colors, kinds, has_fallback):
     """Only what the charts really contain."""
-    items = [(colors[k.lower()], k) for k in ("Observed", "Forecast") if k in kinds]
+    roles = {"Observed": "observed", **COMPARED}
+    items = [(colors[role], k) for k, role in roles.items() if k in kinds]
     html = "".join(f'<span><i class="aw-key" style="background:{c}"></i>{t}</span>' for c, t in items)
     if has_fallback:
         html += f'<span><i class="aw-dot" style="background:{colors["fallback"]}"></i>Fallback hour: same as the day before</span>'
@@ -166,8 +167,93 @@ def chart_legend(colors, kinds, has_fallback):
 
 
 def chart_title(view, metric):
-    title, unit, _ = fmt.METRICS[metric]
-    unit = f" ({unit})" if unit and unit != "°" and unit not in title else ""
     made_by = fmt.model_name(view.result.metrics[metric]) if view.result.usable else ""
-    return (f'<div class="aw-chart-title"><span>{escape(title + unit)}</span>'
+    return (f'<div class="aw-chart-title"><span>{escape(fmt.heading(metric).replace(" (°)", ""))}</span>'
             f'<small>{escape(made_by)}</small></div>')
+
+
+# ---------- the Forecast page (Day 26) ----------
+def status_line(view):
+    """Freshness, coverage and forecast time in one line."""
+    age, result = view.observation_age, view.result
+    seen = "before the time shown" if view.mode == "replay" or view.source == "demo" else "ago"
+    facts = ["No observation" if age is None else
+             f"Last observation {fmt.clock(view.newest.name)}" + (f" ({fmt.duration(age)} {seen})" if age >= 1 / 60 else ""),
+             "Data is old" if view.is_stale else "Data is fresh",
+             f"Forecast covers {result.future_hours} of the next {HORIZON_HOURS} hours" if result.usable else "No forecast is shown"]
+    tone = "error" if view.is_stale else "good" if result.usable else "warning"
+    return (f'<div class="aw-line"><span class="aw-dot" style="background:var(--aw-{tone})"></span>'
+            f'<span>{escape(" · ".join(facts))}</span></div>')
+
+
+def metric_intro(view, metric, facts):
+    """Name, meaning, and who makes the forecast."""
+    f = view.result.metrics[metric]
+    if not view.result.usable:
+        badge, tone = "No forecast shown", "warning"
+    elif f.status == "ok" and facts["from_model"] == facts["hours"]:
+        badge, tone = f"Model forecast: {fmt.model_name(f)}", "forecast"
+    elif facts["from_model"]:
+        badge, tone = f"Model for {facts['from_model']} of {facts['hours']} hours, fallback for the rest", "fallback"
+    else:
+        badge, tone = ("Fallback, not a model forecast", "fallback") if facts["hours"] else ("No forecast", "warning")
+    return (f'<div class="aw-head"><div><h2 class="aw-section">{escape(fmt.METRICS[metric][0])}</h2>'
+            f'<p class="aw-sub">{escape(fmt.DESCRIPTIONS[metric])}</p></div>'
+            f'<span class="aw-badge"><span class="aw-dot" style="background:var(--aw-{tone})"></span>{escape(badge)}</span></div>')
+
+
+def figure_cards(figures):
+    return '<div class="aw-strip">' + "".join(card(label, value, "", note) for label, value, note in figures) + "</div>"
+
+
+def note(text):
+    return f'<p class="aw-text">{escape(text)}</p>'
+
+
+def level_list(metric, found, total):
+    """Which categories the forecast reaches, for how many hours, and what to do."""
+    colors = AQI_COLORS if metric == "aqi" else {}
+    rows = "".join(
+        '<div class="aw-level"><span class="name">'
+        + (f'<span class="aw-dot" style="background:{colors[name]}"></span>' if name in colors else "")
+        + f'{escape(name)}</span><span class="count">{count} of {total} h</span><span class="aw-note">{escape(advice)}</span></div>'
+        for name, count, advice in found)
+    return f'<div class="aw-card">{rows}</div>'
+
+
+def hour_cards(rows):
+    """All metrics at one hour. rows: explore.one_hour()."""
+    cards = []
+    for metric, value, before, fallback in rows:
+        text = "Cannot be observed" if metric == "rain_prob" else f"Day before: {fmt.with_unit(metric, before)}"
+        level = fmt.level_name(metric, value) if fmt.levels(metric) else None
+        shown = fmt.with_unit(metric, value)
+        if metric == "wind_dir" and fmt.is_number(value):  # the name of the direction is too long for the large text
+            shown, level = f"{fmt.number(metric, value)}°", f"From the {fmt.compass(value)}"
+        cards.append(card(fmt.METRICS[metric][0], shown, "", f"{level}. {text}" if level else text,
+                          "Fallback" if fallback else ""))
+    return f'<div class="aw-cards four">{"".join(cards)}</div>'
+
+
+def model_panel(metric, forecast, facts):
+    """Who makes the forecast and how well the model did in its own validation. No number is calculated for this
+    page: they were stored with the model when it was registered."""
+    name = str(facts["model_type"]).replace("_", " ").capitalize() if facts["model_type"] else fmt.NO_VALUE
+    period = [fmt.day(t) for t in str(facts["train_range"] or "").split(" to ")]
+    tested = [fmt.day(t) for t in str(facts["val_range"] or "").split(" to ")]
+    error = fmt.amount(metric, facts["mae"])
+    better = facts["better_by"]
+    cards = [
+        card("Model", name + (f" v{facts['version']}" if facts["version"] is not None else ""), "",
+             f"Uses {facts['inputs']} input values per hour" if facts["inputs"] else "No model is loaded"),
+        card("Trained", fmt.day(facts["trained_at"]), "",
+             f"On data from {period[0]} to {period[1]}" if len(period) == 2 else "Training period not recorded"),
+        card("Average error", error, "",
+             f"24 h ahead, tested on {tested[0]} to {tested[1]}" if len(tested) == 2 and error != fmt.NO_VALUE else "Not recorded"),
+        card("Against the simple rule", fmt.NO_VALUE if better is None else f"{abs(better):.0f}% {'smaller' if better >= 0 else 'larger'} error",
+             "", "Not recorded" if better is None else "Root mean square error; the rule is “same as the day before”"),
+    ]
+    reason = ""
+    if forecast.status != "ok":
+        reason = note(f"The newest forecast does not come from this model, because {fmt.REASONS.get(forecast.reason, 'of a problem')}.")
+    return f'{reason}<div class="aw-strip">{"".join(cards)}</div>'

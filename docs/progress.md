@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-17. Current position: **Day 25 completed. The CI runs on GitHub are still to be confirmed. Hopsworks writes are blocked by an external Hudi issue. Next: Day 26.**
+Last updated: 2026-12-17. Current position: **Day 26 completed. The CI runs on GitHub are still to be confirmed. Hopsworks writes are blocked by an external Hudi issue. Next: Day 27.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -41,9 +41,9 @@ Commit dates come from `git log`. Days 2–14 are development days, not calendar
 | 21 | Automated retraining | Completed (disabled until approved) | 2026-12-13 (e390dd2) |
 | 22 | Hourly GitHub Actions workflow | Completed (`collect` blocked by Hopsworks) | 2026-12-13 (8d52688) |
 | 23 | CI/CD and automated quality checks | Completed (first GitHub CI run to be confirmed) | 2026-12-17 (4aa8745) |
-| 24 | Reusable inference layer | Completed (offline; Hopsworks source not exercised) | 2026-12-17 (b48e987) |
-| 25 | Streamlit dashboard foundation | Completed (a successful live read not exercised) | 2026-12-17 |
-| 26 | Weather and air-quality forecast dashboard | Planned | |
+| 24 | Reusable inference layer | Completed (Hopsworks source verified on Day 26) | 2026-12-17 (b48e987) |
+| 25 | Streamlit dashboard foundation | Completed (live read verified on Day 26) | 2026-12-17 (3dd7810) |
+| 26 | Weather and air-quality forecast dashboard | Completed | 2026-12-17 |
 | 27 | AI agent and model monitoring dashboard | Planned | |
 | 28 | Dashboard deployment | Planned | |
 | 29 | Complete system testing | Planned | |
@@ -264,7 +264,7 @@ Objectives:
 Deliverables: `dashboard/app.py`, dashboard components, responsive layout, working data integration.
 
 #### Day 26: Weather and air-quality forecast dashboard
-Status: **Planned.**
+Status: **Completed** (2026-12-17).
 Objectives:
 1. 24-hour temperature forecast.
 2. AQI forecast.
@@ -1328,6 +1328,48 @@ Remaining tasks:
 - Open the live mode once when Hopsworks can be reached (read only).
 - Day 28: choose how a deployed dashboard gets its data. `data/` and `models/` are not in the repository, so without Hopsworks a deployed page can show only the demo with fallback forecasts.
 - Still open: the owner's check of the CI runs on GitHub (this push installs the new packages on Linux for the first time), the Hopsworks write fix, and approval of the clearer error messages.
+
+**Correction (2026-12-17, Day 26):** the Day 25 replay notice said "the models already know this period" for every date before the training date, also for 10 July to 3 December 2026. The models were not trained on those months; they were tested on them. The notice now tells the two periods apart.
+
+### Day 26: Weather and air-quality forecast dashboard (2026-12-17)
+
+Status: **Completed.**
+
+Objectives (roadmap section 2): 24-hour forecasts of temperature, AQI, humidity, rainfall and rain probability, UV, wind speed and direction; interactive charts; forecast timestamps and data freshness.
+
+Scope: Day 25 already had a chart for every metric. Day 26 adds a second page, **Forecast**, to explore one metric in detail. The Overview page is unchanged, except that the page choice is now under the title.
+
+Implementation details (full explanation: `docs/dashboard.md`):
+- **Exploration:** choice of metric, of 6, 12 or 24 forecast hours and of 0, 24 or 72 observed hours; key figures; an hourly table; a slider that shows all 8 metrics at one hour.
+- **Comparison:** the forecast next to the day before. In replay also what was observed afterwards, with the average error of the forecast and of the rule "same as the day before" for that day.
+- **Interpretation:** a description of each metric, AQI and UV categories with advice and hours per category, rain amount shown with its chance, and the reason for a fallback in plain words.
+- **Model facts:** type, version, training period, test period and stored error. They come from the model files through a new `evaluation` field of the inference layer. No error is calculated or estimated by the dashboard, and a missing one is shown as "Not recorded".
+- **Fair AQI comparison:** hours from the AQICN station and from the CAMS model are told apart and never compared with each other.
+
+Files created: `dashboard/forecast_page.py`, `dashboard/explore.py`, `dashboard/forecast_page_test.py`, `dashboard/test_doubles.py` (test stand-ins moved out of `dashboard_test.py`, so both tests share them).
+
+Files modified: `dashboard/app.py`, `overview.py`, `data.py`, `charts.py`, `components.py`, `formatting.py`, `theme.py`, `dashboard_test.py`; `src/forecast/inference.py` (`evaluation`); `CLAUDE.md`, `docs/dashboard.md`, `docs/inference.md`, `docs/ci_cd.md`, `docs/progress.md`. No new package.
+
+Commands executed:
+- `python -m src.ci.run_tests --jobs 3` in the project, `--jobs 2` in a fresh clone; `python -m compileall -q src dashboard`; `python -m pyflakes src dashboard`
+- `python -m streamlit run dashboard/app.py` with screenshots in Chrome (1400, 1200 and 390 px; light and dark; replay, fallback forecast, old live data)
+- One live read of `dashboard.data.build_view("live")` (read only)
+
+Test results (actual output):
+- Project: **22 passed, 0 failed, 22 modules**.
+- Fresh clone (no `data/`, `models/`, `logs/` or `.env`): **22 passed, 0 failed, 22 modules**.
+- pyflakes: no findings. Browser: no sideways scrolling and no console errors.
+- **Live read, successful for the first time:** 96 hourly rows and all 8 champions (v1) came from Hopsworks. The newest row is 2026-12-13 14:00 UTC, so the page shows "The data is old" and hides the forecast, as intended. This closes the open live checks of Days 24 and 25.
+
+Issues encountered and fixes applied (for the report):
+- **A wrong notice from Day 25** about the period the models know (see the correction above).
+- **The new page test logged in to Hopsworks** (read only) when it was started on its own with a key in `.env`. The test now empties the key first, like the Day 25 test. The test runner always did this.
+- **The page choice was in the sidebar**, which is closed on a phone. It is now under the title.
+
+Remaining tasks:
+- A live page with a *current* forecast can be seen only when new data is collected again (blocked by the Hopsworks write issue).
+- The observed-afterwards view judges one day. Errors over many live days belong to Day 27 (model monitoring) and need live ledger data.
+- Still open: the owner's check of the CI runs on GitHub, the Hopsworks write fix, approval of the clearer error messages, and the data source of a deployed dashboard (Day 28).
 
 ---
 
