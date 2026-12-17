@@ -58,7 +58,7 @@ rt.write_reports(listed, fake / "reports")
 assert (fake / "reports" / "junit.xml").exists() and (fake / "reports" / "src.good_test.log").read_text().strip() == "fine"
 assert rt.main(["--only", "no-such-module"]) == 1          # zero tests is an error, not a success
 found = rt.discover()
-assert "src.ci.ci_test" in found and "src.agents.graph_test" in found
+assert "src.ci.ci_test" in found and "src.agents.graph_test" in found and "dashboard.dashboard_test" in found
 print("[ok] reports")
 
 # ---------- 3. the workflow: no secrets, no schedule, read-only, apart from the hourly workflow ----------
@@ -107,8 +107,9 @@ pins("requirements-ci.txt")
 print("[ok] pinned requirements")
 
 # ---------- 5. every module imports (a fresh clone has no missing file), and importing does nothing online ----------
-modules = [".".join(p.relative_to(rt.ROOT).with_suffix("").parts) for p in (rt.ROOT / "src").rglob("*.py")
-           if not p.name.endswith("_test.py") and p.name != "__init__.py"]
+modules = [".".join(p.relative_to(rt.ROOT).with_suffix("").parts) for folder in rt.TEST_FOLDERS for p in (rt.ROOT / folder).rglob("*.py")
+           if not p.name.endswith("_test.py") and p.name != "__init__.py"
+           and p != rt.ROOT / "dashboard" / "app.py"]  # app.py draws when it runs: dashboard_test runs it
 for name in sorted(modules):
     importlib.import_module(name)
 assert len(modules) > 30 and "src.agents.graph" in sys.modules

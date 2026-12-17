@@ -1,0 +1,73 @@
+"""One visual system for the whole dashboard: the colours (light and dark) and the CSS.
+
+Roles, not raw colours, are used everywhere else. Observed values are always grey, forecasts always
+blue, fallback hours always orange. Status colours appear only with a word next to them.
+"""
+PALETTES = {
+    "light": {
+        "page": "#f9f9f9", "surface": "#ffffff", "ink": "#191919", "muted": "#666666", "grid": "#e7e7e7",
+        "axis": "#c2c2c2", "border": "rgba(11,11,11,0.10)", "observed": "#666666", "forecast": "#257de0",
+        "fallback": "#f47230", "info": "#257de0", "warning": "#fbb315", "error": "#dc3c3d", "good": "#0aac23",
+    },
+    "dark": {
+        "page": "#0b0b0b", "surface": "#191919", "ink": "#efefef", "muted": "#9c9c9c", "grid": "#303030",
+        "axis": "#474747", "border": "rgba(255,255,255,0.10)", "observed": "#9c9c9c", "forecast": "#338ced",
+        "fallback": "#e76624", "info": "#338ced", "warning": "#fbb315", "error": "#dc3c3d", "good": "#0aac23",
+    },
+}
+# The six US EPA categories keep their familiar colour order; the name is always written out.
+AQI_COLORS = {"Good": "#0aac23", "Moderate": "#fbb315", "Unhealthy for sensitive groups": "#f18a59",
+              "Unhealthy": "#dc3c3d", "Very unhealthy": "#8f3f97", "Hazardous": "#8a1c3a"}
+
+
+def palette(theme_type):
+    """Colours for 'light' or 'dark'; light when Streamlit does not say."""
+    return PALETTES.get(theme_type, PALETTES["light"])
+
+
+def css(colors):
+    variables = "".join(f"--aw-{name}:{value};" for name, value in colors.items())
+    return f"<style>:root{{{variables}}}{_RULES}</style>"
+
+
+_RULES = """
+.block-container{max-width:1180px;padding-top:3.2rem;padding-bottom:3rem}
+.aw-head{display:flex;flex-wrap:wrap;gap:.5rem 1rem;align-items:center;justify-content:space-between}
+.aw-head h1{font-size:1.75rem;font-weight:650;margin:0;padding:0;color:var(--aw-ink);letter-spacing:-.01em}
+.aw-head p{margin:.15rem 0 0;color:var(--aw-muted);font-size:.95rem}
+.aw-badge{display:inline-flex;align-items:center;gap:.45rem;border:1px solid var(--aw-border);border-radius:999px;
+  background:var(--aw-surface);color:var(--aw-ink);font-size:.85rem;font-weight:550;padding:.3rem .8rem;white-space:nowrap}
+.aw-dot{width:.6rem;height:.6rem;border-radius:50%;display:inline-block;flex:none}
+.aw-section{margin:.6rem 0 .1rem;font-size:1.15rem;font-weight:650;color:var(--aw-ink)}
+.aw-sub{color:var(--aw-muted);font-size:.88rem;margin:0}
+.aw-notice{display:flex;gap:.7rem;border:1px solid var(--aw-border);border-left:4px solid var(--tone);border-radius:.5rem;
+  background:var(--aw-surface);padding:.65rem .9rem;margin-bottom:.5rem;color:var(--aw-ink);font-size:.92rem;line-height:1.45}
+.aw-notice .mark{font-weight:700;width:1.1rem;text-align:center;flex:none}
+.aw-now{display:grid;grid-template-columns:minmax(280px,1fr) 2fr;gap:.8rem}
+.aw-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:.8rem}
+.aw-card{background:var(--aw-surface);border:1px solid var(--aw-border);border-radius:.6rem;padding:.9rem 1rem;min-width:0}
+.aw-label{color:var(--aw-muted);font-size:.85rem;display:flex;justify-content:space-between;gap:.5rem}
+.aw-tag{font-size:.75rem;color:var(--aw-forecast);border:1px solid currentColor;border-radius:.3rem;padding:0 .3rem;
+  white-space:nowrap;align-self:flex-start}
+.aw-value{color:var(--aw-ink);font-size:1.7rem;font-weight:600;line-height:1.25;margin:.15rem 0}
+.aw-value small{font-size:.95rem;font-weight:500;color:var(--aw-muted);margin-left:.2rem}
+.aw-note{color:var(--aw-muted);font-size:.84rem;line-height:1.4}
+.aw-hero{display:flex;flex-direction:column;justify-content:space-between;gap:.6rem}
+.aw-hero .big{font-size:3.4rem;font-weight:650;line-height:1.05;color:var(--aw-ink)}
+.aw-hero .cat{font-size:1.05rem;font-weight:600;color:var(--aw-ink);display:flex;align-items:center;gap:.5rem}
+.aw-scale{display:flex;gap:2px;position:relative;margin-top:.9rem}
+.aw-scale i{display:block;height:8px;flex:1}
+.aw-scale i:first-of-type{border-radius:4px 0 0 4px}.aw-scale i:last-of-type{border-radius:0 4px 4px 0}
+.aw-scale b{position:absolute;top:-4px;width:4px;height:16px;border-radius:2px;background:var(--aw-ink);
+  box-shadow:0 0 0 2px var(--aw-surface);transform:translateX(-2px)}
+.aw-ends{display:flex;justify-content:space-between;color:var(--aw-muted);font-size:.75rem;margin-top:.3rem}
+.aw-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.8rem;margin-top:.8rem}
+.aw-strip .aw-value{font-size:1.1rem}
+.aw-legend{display:flex;flex-wrap:wrap;gap:.3rem 1.2rem;color:var(--aw-ink);font-size:.86rem;margin:.2rem 0}
+.aw-legend span{display:inline-flex;align-items:center;gap:.45rem}
+.aw-key{width:18px;height:3px;border-radius:2px;display:inline-block}
+.aw-chart-title{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 .8rem;color:var(--aw-ink);font-weight:600}
+.aw-chart-title small{color:var(--aw-muted);font-weight:400;font-size:.82rem}
+[class*="st-key-card_"]{background:var(--aw-surface)}
+@media (max-width:820px){.aw-now{grid-template-columns:1fr}.aw-cards{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}}
+"""

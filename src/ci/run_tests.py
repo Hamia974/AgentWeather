@@ -28,12 +28,14 @@ SECRETS = ["HOPSWORKS_API_KEY", "HOPSWORKS_PROJECT", "OPENWEATHER_API_KEY", "AQI
 # PYTHONOPTIMIZE (python -O removes every assert, so broken tests would pass).
 DROPPED = ["GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "PYTHONOPTIMIZE"]
 TIMEOUT_S = 600
+TEST_FOLDERS = ["src", "dashboard"]  # the dashboard since Day 25
 
 
 def discover(root=ROOT, only=()):
     """Test module names, sorted. `only` keeps names containing any of the given texts."""
     root = Path(root)
-    names = sorted(".".join(p.relative_to(root).with_suffix("").parts) for p in (root / "src").rglob("*_test.py"))
+    names = sorted(".".join(p.relative_to(root).with_suffix("").parts)
+                   for folder in TEST_FOLDERS for p in (root / folder).rglob("*_test.py"))
     return [n for n in names if not only or any(text in n for text in only)]
 
 

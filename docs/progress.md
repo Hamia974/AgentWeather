@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-17. Current position: **Day 24 completed. The first CI run on GitHub is still to be confirmed. Hopsworks writes are blocked by an external Hudi issue. Next: Day 25.**
+Last updated: 2026-12-17. Current position: **Day 25 completed. The CI runs on GitHub are still to be confirmed. Hopsworks writes are blocked by an external Hudi issue. Next: Day 26.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -41,8 +41,8 @@ Commit dates come from `git log`. Days 2–14 are development days, not calendar
 | 21 | Automated retraining | Completed (disabled until approved) | 2026-12-13 (e390dd2) |
 | 22 | Hourly GitHub Actions workflow | Completed (`collect` blocked by Hopsworks) | 2026-12-13 (8d52688) |
 | 23 | CI/CD and automated quality checks | Completed (first GitHub CI run to be confirmed) | 2026-12-17 (4aa8745) |
-| 24 | Reusable inference layer | Completed (offline; Hopsworks source not exercised) | 2026-12-17 |
-| 25 | Streamlit dashboard foundation | Planned | |
+| 24 | Reusable inference layer | Completed (offline; Hopsworks source not exercised) | 2026-12-17 (b48e987) |
+| 25 | Streamlit dashboard foundation | Completed (a successful live read not exercised) | 2026-12-17 |
 | 26 | Weather and air-quality forecast dashboard | Planned | |
 | 27 | AI agent and model monitoring dashboard | Planned | |
 | 28 | Dashboard deployment | Planned | |
@@ -251,7 +251,7 @@ Objectives:
 Deliverables: reusable inference module, inference tests, model loading verification, example prediction output. FastAPI is optional: build it only if a separate API is genuinely needed.
 
 #### Day 25: Streamlit dashboard foundation
-Status: **Planned.**
+Status: **Completed** (2026-12-17).
 Objectives:
 1. Set up Streamlit.
 2. Design the dashboard layout.
@@ -1286,6 +1286,48 @@ Remaining tasks:
 - Run `python -m src.forecast.inference --check --models hopsworks` (read only) when a Hopsworks connection is allowed.
 - Day 25 needs clearly labelled cached or sample data while ingestion is stopped. Neither the cache nor the snapshot models are in the repository, so a deployed dashboard must read from Hopsworks.
 - Still open from Day 23: the owner's check of the first CI run, the Hopsworks write fix, and approval of the clearer error messages.
+
+### Day 25: Streamlit dashboard foundation (2026-12-17)
+
+Status: **Completed**, with one open check: Hopsworks could not be reached from the development machine today, so a live screen with real Hopsworks data has not been seen yet. The failure path was seen.
+
+Objectives (roadmap section 2): set up Streamlit; layout; title and city; current conditions; current AQI; metric cards; connection to the inference and data layers.
+
+Scope: the roadmap objectives plus, at the owner's request, hourly charts for all 8 metrics. The charts overlap with Day 26, which can now focus on more interaction and detail. No FastAPI.
+
+Implementation details (full explanation: `docs/dashboard.md`):
+- **Entry point:** `streamlit run dashboard/app.py`. Data loading, formatting, charts, components and the page are separate modules; only `app.py` and `overview.py` use Streamlit.
+- **Three modes:** saved data with replay of a chosen hour, live Hopsworks (reads only), and demo data. Live falls back to saved data and then to the demo, and the page says so.
+- **Forecasts** come from `src/forecast/inference.py`. The dashboard does not load models or forecast itself.
+- **Honest display:** imputed values are gaps; old data gives a red notice and hides the forecast; fallback forecasts are named, marked in the charts and starred in the table; demo data has a fixed date in January 2025.
+- **Design:** one colour system for light and dark mode (checked with a colour-blindness validator), cards that reflow on a phone, and a table with the numbers of every chart.
+
+Files created: `dashboard/__init__.py`, `app.py`, `overview.py`, `components.py`, `charts.py`, `data.py`, `formatting.py`, `theme.py`, `demo.py`, `dashboard_test.py`; `.streamlit/config.toml`; `docs/dashboard.md`.
+
+Files modified: `requirements.txt` and `constraints.txt` (streamlit 1.68.0, altair 6.4.0 and 11 packages they need; no existing version changed), `src/ci/run_tests.py` and `src/ci/ci_test.py` (also cover `dashboard/`), `.github/workflows/ci.yml` (compile and lint `dashboard/`), `CLAUDE.md`, `docs/progress.md`, `docs/ci_cd.md`.
+
+Commands executed:
+- `pip install streamlit==1.68.0 -c constraints.txt`, `pip check`
+- `python -m streamlit run dashboard/app.py` in the three modes, with screenshots in Chrome (1400 px light and dark, 390 px phone width)
+- `python -m src.ci.run_tests --jobs 3` in the project and in a fresh clone; `python -m compileall -q src dashboard`; `python -m pyflakes src dashboard`
+
+Test results (actual output):
+- Project: **21 passed, 0 failed, 21 modules**.
+- Fresh clone (no `data/`, `models/`, `logs/` or `.env`): **21 passed, 0 failed, 21 modules**.
+- `pip check`: no broken requirements. pyflakes: no findings.
+- Browser: 8 charts, no sideways scrolling at either width, no console errors; the hover readout shows value, hour and type.
+- Live mode: `c.app.hopsworks.ai` did not accept a connection. The page gave up after the time limit and showed the saved data with its warnings.
+
+Issues encountered and fixes applied (for the report):
+- **A live read could hang.** With the network down, the Hopsworks login was still waiting after 9 minutes, and the page would have loaded forever. Live reads now stop after 120 seconds and the page falls back.
+- **The chart readout did not appear**, because the hover area was a line 1 pixel wide. Each hour now has a 14-pixel hover area.
+- **Old data was described as a forecast:** the first version still said "The next 24 hours" and "models in use" when the forecast was hidden. Titles, legend and model names now follow the status.
+- **Visible in the replay of 13 December, 13:00:** AQI falls from 157 to 94 in one hour, where the data changes from recovered CAMS values to the live AQICN station. It is a change of source and not of the air. The page has a note about this.
+
+Remaining tasks:
+- Open the live mode once when Hopsworks can be reached (read only).
+- Day 28: choose how a deployed dashboard gets its data. `data/` and `models/` are not in the repository, so without Hopsworks a deployed page can show only the demo with fallback forecasts.
+- Still open: the owner's check of the CI runs on GitHub (this push installs the new packages on Linux for the first time), the Hopsworks write fix, and approval of the clearer error messages.
 
 ---
 

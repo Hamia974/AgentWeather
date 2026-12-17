@@ -31,11 +31,11 @@ jobs:
         with:
           python-version: "3.12"
       - name: Compile every file
-        run: python -m compileall -q src
+        run: python -m compileall -q src dashboard
       - name: Lint
         run: |
           pip install -r requirements-ci.txt
-          ruff check src --output-format github
+          ruff check src dashboard --output-format github
 
   tests:
     name: Offline tests (full install)

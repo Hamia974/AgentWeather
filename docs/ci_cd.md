@@ -21,7 +21,7 @@ The result table appears on the run page. A failing module also prints its last 
 
 ## The test runner
 
-`python -m src.ci.run_tests` finds every `src/**/*_test.py`, so a new test file needs no registration. Options: `--only TEXT` (repeatable), `--jobs N`, `--report-dir DIR` (`junit.xml`, `summary.md`, one log per module).
+`python -m src.ci.run_tests` finds every `*_test.py` in `src/` and `dashboard/`, so a new test file needs no registration. Options: `--only TEXT` (repeatable), `--jobs N`, `--report-dir DIR` (`junit.xml`, `summary.md`, one log per module).
 
 Why the tests cannot touch production:
 - `src/ci/offline_guard.py` blocks every non-local connection made through Python sockets, which includes the Hopsworks login. An attempt fails the module even when the code under test catches the error.
@@ -39,6 +39,7 @@ The guard does not cover libraries that open connections in C code (for example 
 | Retraining | `retrain_test` |
 | Hourly workflow errors | `hourly_test` (fake processes), `process_test` (real processes) |
 | Explainability | `explain_test` |
+| Dashboard | `dashboard_test` |
 | CI itself, pinned versions, all imports | `ci_test` |
 
 ## Dependencies
@@ -46,7 +47,7 @@ The guard does not cover libraries that open connections in C code (for example 
 | File | Content |
 |---|---|
 | `requirements-hourly.txt` | direct packages of the hourly run, exact versions |
-| `requirements.txt` | the file above + matplotlib, statsmodels, torch, shap, lime |
+| `requirements.txt` | the file above + matplotlib, statsmodels, torch, shap, lime, streamlit, altair |
 | `requirements-ci.txt` | ruff |
 | `constraints.txt` | exact versions of every direct and indirect package |
 

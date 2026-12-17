@@ -1,0 +1,22 @@
+# Streamlit settings (Day 25). No secrets here: those belong in .env or .streamlit/secrets.toml (git-ignored).
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+font = "system-ui, -apple-system, 'Segoe UI', sans-serif"
+baseRadius = "0.6rem"
+
+[theme.light]
+primaryColor = "#257de0"
+backgroundColor = "#f9f9f9"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#191919"
+
+[theme.dark]
+primaryColor = "#338ced"
+backgroundColor = "#0b0b0b"
+secondaryBackgroundColor = "#191919"
+textColor = "#efefef"
