@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-13. Current position: **Day 22 completed (workflow inactive until `AGENTWEATHER_MODE` and the secrets are set). Next: Day 23.**
+Last updated: 2026-12-17. Current position: **Day 23 completed (first CI run on GitHub still to be confirmed). Hopsworks writes are blocked by an external Hudi issue. Next: Day 24.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -39,8 +39,8 @@ Commit dates come from `git log`. Days 2–14 are development days, not calendar
 | 19 | Complete agent integration | Completed | 2026-12-13 |
 | 20 | Training pipeline hardening | Completed | 2026-12-13 |
 | 21 | Automated retraining | Completed (disabled until approved) | 2026-12-13 (e390dd2) |
-| 22 | Hourly GitHub Actions workflow | Completed (not activated on GitHub) | 2026-12-13 (uncommitted) |
-| 23 | CI/CD and automated quality checks | Planned | |
+| 22 | Hourly GitHub Actions workflow | Completed (`collect` blocked by Hopsworks) | 2026-12-13 (8d52688) |
+| 23 | CI/CD and automated quality checks | Completed (first GitHub CI run to be confirmed) | 2026-12-17 (4aa8745) |
 | 24 | Reusable inference layer | Planned | |
 | 25 | Streamlit dashboard foundation | Planned | |
 | 26 | Weather and air-quality forecast dashboard | Planned | |
@@ -222,7 +222,7 @@ Objectives:
 Deliverables: `.github/workflows/hourly_pipeline.yml`, updated environment documentation, GitHub Secrets instructions, workflow test report.
 
 #### Day 23: CI/CD and automated quality checks
-Status: **Planned.**
+Status: **Completed** (2026-12-17). The result of the first CI run on GitHub still has to be confirmed.
 Objectives:
 1. Add automated offline tests.
 2. Configure a GitHub Actions test workflow.
@@ -1174,6 +1174,79 @@ Remaining tasks (each needs approval):
 - Set `AGENTWEATHER_MODE=collect`, which starts hourly Hopsworks data writes (`fill_gaps --apply`, `run_pipeline`).
 - Set `AGENTWEATHER_MODE=live`, which also turns on the graph's live writes (ledger, alerts, report, logs, drift log). This is the pending live graph approval.
 - Day 23: pinned versions, a test workflow, and a clean-install check of `requirements-hourly.txt` on Python 3.12.
+
+### Day 22 follow-up: first GitHub runs and the Hopsworks issue (2026-12-13 to 2026-12-17)
+
+Correction to the Day 22 entry: it was committed as `8d52688`, and the GitHub secrets have since been added by the owner.
+
+- **Manual `dry-run` on GitHub** (run 49125339645): every stage passed.
+- **Manual `collect` on GitHub** (run id `20261213T152656Z`): `fill_gaps` wrote 09:00–14:00 to both tables; the `collect` stage then failed while saving the 15:00 raw row.
+- **Cause, from the Hopsworks executor log supplied by the owner:** `HoodieUpsertException`, caused by `ArrayIndexOutOfBoundsException: Index 9 out of bounds for length 7` in `HoodieMetadataPayload`, inside Hudi's internal `column_stats` metadata of `raw_observations` v2. The raw schema did not change, and the insert a few minutes earlier succeeded, so the evidence points to the platform's metadata table and not to our data. Hopsworks has not confirmed this yet.
+- **Read-only check** (`fill_gaps --verify`, 08:00–15:00): 08:00–14:00 are present in `raw_observations` and `weather_features`; 15:00 is in neither.
+- **Status:** Hopsworks support has been contacted. No writes until they answer. `AGENTWEATHER_MODE` stays unset.
+
+### Day 23: CI/CD and automated quality checks (2026-12-17)
+
+Status: **Completed**, with one open check: the repository is private, so the first CI run on GitHub could not be read from the development machine. The owner has to confirm it on the Actions page. No Hopsworks connection, model registration or training run on real data was made today.
+
+Objectives (roadmap section 2):
+- Automated offline tests and a GitHub Actions test workflow.
+- Pinned versions, a clean install on Python 3.12, imports from a fresh clone.
+- Code-quality checks and workflow artifacts.
+- Documented deployment and rollback.
+
+Implementation details (full explanation: `docs/ci_cd.md`):
+- **`.github/workflows/ci.yml`**, separate from the hourly workflow, on push to `main`, pull requests and manual start. It has no secrets and read-only permissions. Three jobs: compile and lint; full install + `pip check` + all tests + report artifact; clean install of `requirements-hourly.txt` + the tests of the hourly path.
+- **`src/ci/run_tests.py`:** finds every `*_test.py`, runs each in its own process and writes `junit.xml`, `summary.md` and one log per module. Zero tests found is an error.
+- **`src/ci/offline_guard.py`:** blocks non-local connections during the tests. An attempt fails the module even if the code catches the error. The runner also empties the API keys and does not pass on GitHub's output files or `PYTHONOPTIMIZE` (which would remove every assert).
+- **Pinned versions:** all direct packages in the requirements files, and all direct and indirect packages in `constraints.txt` (from the tested `.venv`). `requirements.txt` now includes `requirements-hourly.txt`, so each version is written once. The hourly workflow installs with the constraints too.
+- **`ruff.toml`:** rules `E9` and `F` only (real mistakes, no style).
+
+Dependency review:
+- Every package was unpinned. On 2026-12-13 the newest `hopsworks` was 5.2.5, so GitHub most likely installed that and not 5.2.3 (to be confirmed in the install log of that run). Since then 5.3.0 and 5.3.1 were released, and the next run would have used them. Now pinned to 5.2.3. This is not expected to fix the Hudi error, which happens in the Hopsworks server job.
+- Conflict found: on Linux, `hopsworks[python]` installs `hops-deltalake`, which provides the same module as our `deltalake` requirement, so one overwrote the other. `deltalake` is now installed on Windows only.
+- `pip check` on the local environment: no broken requirements.
+
+Tests added (19 modules in total, 14 before):
+- `fetch_test` (new): live sources and Open-Meteo history with faked HTTP, every kind of failure.
+- `feature_store_test` (new): raw schema, primary key, inserts, the agreed feature group definition, filtered reads, retries.
+- `inference_test` (new): bundle → registry → forecast gives the same values as in training; labelled fallbacks; unreadable registry; clipping.
+- `process_test` (new): the hourly runner with real child processes: exit codes, timeout, retry, redaction, the Hudi error and "Connection closed" are not retried.
+- `ci_test` (new): runner, guard, CI workflow, pins, all modules import.
+- `pipeline_test`: only printed values and could never fail; now asserts fusion, AQI breakpoints, each imputation rule, the engineered features and that they never look ahead.
+- `drift_test`, `graph_test`, `retrain_test`: the whole drift check with unreadable sources; the exit codes of the graph; the retrain command line (`--register` alone is refused).
+
+Files created:
+- `.github/workflows/ci.yml`, `constraints.txt`, `requirements-ci.txt`, `ruff.toml`, `docs/ci_cd.md`
+- `src/ci/__init__.py`, `src/ci/run_tests.py`, `src/ci/offline_guard.py`, `src/ci/ci_test.py`
+- `src/features/fetch_test.py`, `src/features/feature_store_test.py`, `src/training/inference_test.py`, `src/workflow/process_test.py`
+
+Files modified:
+- `requirements.txt`, `requirements-hourly.txt`, `.github/workflows/hourly_pipeline.yml` (install step only)
+- `src/features/fetch_data.py` (AQICN "-"), `src/features/fill_gaps.py` and `src/features/fill_gaps_test.py` (lint)
+- `src/features/pipeline_test.py`, `src/agents/drift_test.py`, `src/agents/graph_test.py`, `src/training/retrain_test.py`, `src/workflow/hourly_test.py`
+- `CLAUDE.md`, `docs/progress.md`, `docs/hourly_workflow.md`
+
+Commands executed:
+- `python -m src.ci.run_tests --jobs 3` in the project and in a fresh `git clone`
+- `python -m compileall -q src`, `python -m pyflakes src` (the same checks as ruff's `F` rules), `pip check`
+- A read-only PyPI query for every pinned version
+
+Test results (actual output):
+- Project: **19 passed, 0 failed, 19 modules** (66 s). No module tried to reach the network.
+- Fresh clone (no `data/`, `models/`, `logs/` or `.env`): **19 passed, 0 failed, 19 modules**.
+- pyflakes: 3 findings (unused import, unused variable, f-string without a value), all fixed.
+- PyPI query: all 127 pinned versions exist and none is withdrawn; 126 have a ready Linux package for Python 3.12, and `lime` installs from source.
+
+Issues encountered and fixes applied (for the report):
+- **AQICN "-" crashed the hourly step.** AQICN sends "-" when a station has no reading; `to_raw_frame` then raised `ValueError: could not convert string to float: '-'` and the whole hour was lost, including good OpenWeather values. It is now a missing value, and AQI falls back to the PM2.5 estimate.
+- **The local clean install was not possible:** downloads from PyPI ran at about 5–10 KB/s. The clean install on Python 3.12 is done by CI on GitHub, and ruff itself runs for the first time there.
+
+Remaining tasks:
+- Owner: confirm the first CI run on GitHub (all three jobs green).
+- Owner: compare the `hopsworks` version in the install log of the failed `collect` run with 5.2.3, for the support ticket.
+- Hopsworks: fix the `raw_observations` v2 metadata table. Until then no writes.
+- Proposed on 2026-12-13 and still waiting for approval: show the real exception (not the last log line) in the hourly summary, and log each insert separately.
 
 ---
 
