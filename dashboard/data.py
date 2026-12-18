@@ -36,6 +36,22 @@ class SourceUnavailable(RuntimeError):
     """A data source cannot be used. The message is safe to show on the screen."""
 
 
+AUTH_WORDS = ("401", "403", "unauthorized", "unauthorised", "forbidden", "api key", "apikey", "api_key",
+              "authentication", "not authorized", "invalid key")
+TIMEOUT_WORDS = ("deadline exceeded", "timed out", "timeout")
+
+
+def describe_failure(error):
+    """A short, safe reason for a failed Hopsworks read (Day 28). The error text itself is never shown: it can
+    contain addresses and project details. A wrong key and a slow service need different actions."""
+    text = f"{type(error).__name__} {error}".lower()
+    if any(word in text for word in AUTH_WORDS):
+        return "Hopsworks did not accept the API key"
+    if isinstance(error, TimeoutError) or any(word in text for word in TIMEOUT_WORDS):
+        return "Hopsworks did not answer in time"
+    return "Hopsworks could not be reached"
+
+
 @dataclass
 class Notice:
     level: str       # error | warning | info
@@ -142,14 +158,20 @@ def live_features():
         raise
     except Exception as error:
         print(f"[WARNING] Dashboard: Hopsworks read failed: {type(error).__name__}: {error}")
-        raise SourceUnavailable("Hopsworks could not be reached") from error
+        raise SourceUnavailable(describe_failure(error)) from error
     if not len(features):
         raise SourceUnavailable("Hopsworks has no rows for the last 30 days")
     return features
 
 
 def live_engine():
-    engine = with_deadline("models", lambda: load_engine("hopsworks"))
+    try:
+        engine = with_deadline("models", lambda: load_engine("hopsworks"))
+    except SourceUnavailable:
+        raise
+    except Exception as error:   # load_engine should not raise, but a failed login must not stop the page
+        print(f"[WARNING] Dashboard: Hopsworks models failed: {type(error).__name__}")
+        raise SourceUnavailable(describe_failure(error)) from error
     if not any(engine.champions.values()):
         raise SourceUnavailable("the models could not be loaded from Hopsworks")
     return engine
@@ -181,11 +203,19 @@ class Sources:
     saved_engine: Callable = saved_engine
 
 
+def available_modes(path=CACHE_PATH):
+    """The modes a visitor can choose. A deployment has no saved data (data/ is not in Git), so replay is offered
+    only where the saved file exists (Day 28)."""
+    return [m for m in MODES if m != "replay" or path.exists()]
+
+
 def default_mode(path=CACHE_PATH):
     """AGENTWEATHER_DASHBOARD_MODE, else saved data when there is some, else the demo.
     Live is never the silent default: it needs the network and takes about a minute."""
     wanted = os.getenv("AGENTWEATHER_DASHBOARD_MODE", "").strip().lower()
-    return wanted if wanted in MODES else "replay" if path.exists() else "demo"
+    if wanted in available_modes(path):
+        return wanted
+    return "replay" if path.exists() else "demo"
 
 
 # ---------- preparation ----------

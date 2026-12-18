@@ -1,4 +1,4 @@
-# Dashboard (Days 25–27)
+# Dashboard (Days 25–28)
 
 A Streamlit app with three pages. **Overview** (Day 25) shows Lahore's weather and air quality, how far the data can be trusted, and the next 24 hours for all 8 metrics. **Forecast** (Day 26) explores one metric in detail. **Monitoring** (Day 27) shows what the agents, the drift checks, the retraining controller and the hourly runs recorded. It only reads: it never writes to Hopsworks, trains or registers models.
 
@@ -11,6 +11,8 @@ streamlit run dashboard/app.py                          # from the repository ro
 
 Streamlit prints the address, normally http://localhost:8501. Use `.venv\Scripts\python -m streamlit run dashboard/app.py` when the virtual environment is not active.
 
+The hosted version (Day 28) runs on Streamlit Community Cloud with `dashboard/requirements.txt` and a Hopsworks key in the platform's secrets: see `docs/deployment.md`.
+
 ## Where the data comes from
 
 The visitor chooses in the sidebar. A coloured badge and a notice at the top always say what is shown.
@@ -22,6 +24,8 @@ The visitor chooses in the sidebar. A coloured badge and a notice at the top alw
 | **Demo data** | Invented numbers from `dashboard/demo.py`, dated 15 January 2025 | `models/registry_upload/`, if present | No |
 
 - **Default:** saved data when the file exists, otherwise the demo. `AGENTWEATHER_DASHBOARD_MODE` (`replay`, `live` or `demo`) changes it.
+- **Replay is offered only where the saved file exists** (Day 28, `data.available_modes`). A deployment has no `data/`, so it offers live and demo.
+- **Why live is not available** is named on the page (Day 28, `data.describe_failure`): no key configured, key not accepted, no answer in time, or not reachable. The error text itself is never shown.
 - **Replay** uses only rows up to the chosen hour, so it shows what the system would have shown then. A notice appears when the models were trained on that period (the forecast then looks better than a real one) or were chosen with it (the validation period, July to December 2026).
 - **Live falls back** to saved data, and then to the demo, when Hopsworks cannot be used. Each read stops after 120 seconds, because the Hopsworks client can wait for many minutes when the network is down. Results are cached: features 15 minutes, models 6 hours. "Refresh" reads again.
 - **Without models** (a fresh clone) every forecast is a labelled fallback.
@@ -109,6 +113,8 @@ Rules of this page:
 | `theme.py`, `.streamlit/config.toml` | Colours (light and dark) and spacing |
 | `demo.py` | The invented demo table and demo monitoring records |
 | `test_doubles.py` | Small stand-in models and tables, used only by the tests |
+| `hosting.py` | Day 28: copies the platform's secrets (`st.secrets`) into the environment; only `HOPSWORKS_API_KEY`, `HOPSWORKS_PROJECT`, `AGENTWEATHER_DASHBOARD_MODE` (no Streamlit) |
+| `requirements.txt` | Day 28: the packages of a deployment, nothing for training or agents |
 
 Forecasts come from `InferenceEngine.predict` (`src/forecast/inference.py`). The dashboard has no forecasting or model-loading code; its test checks that.
 
@@ -116,10 +122,12 @@ Forecasts come from `InferenceEngine.predict` (`src/forecast/inference.py`). The
 
 ## Tests
 
-All three are offline and part of `python -m src.ci.run_tests`.
+All four are offline and part of `python -m src.ci.run_tests`.
 
 `python -m dashboard.dashboard_test` checks formatting, missing and invalid values, old data, fallbacks, every source and a hanging connection, the chart definitions, and runs the real page in all three modes with Streamlit's test tool.
 
 `python -m dashboard.forecast_page_test` checks the calculations of the Forecast page (right hour, wind direction around north, AQI sources, replay outcome), missing values, fallbacks and old data, that model facts come only from the model file, the comparison chart, and the real page for all 8 metrics.
 
 `python -m dashboard.monitor_page_test` checks reading the logs (damaged lines, missing files, nothing from after the chosen time), every source and its failures, that not enough data is never shown as no drift, runs and steps, the LLM counts, active alerts, the four retraining counts, model facts and SHAP shares, and the real page in all three modes, without real logs and without logging in.
+
+`python -m dashboard.hosting_test` (Day 28) checks the secrets bridge (only the three names, a local value wins, a missing store is empty), the failure messages (a refused key, a timeout and anything else differ and never show the error text), a failed model load, a slow read, replay hidden without saved data, the Monitoring page without a logs folder, and the real page in live mode without a key.

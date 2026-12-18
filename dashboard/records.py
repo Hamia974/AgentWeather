@@ -135,7 +135,8 @@ def read_local(log_dir=None):
     log_dir = Path(LOG_DIR if log_dir is None else log_dir)
     records = Records(origin="local")
     if not log_dir.exists():
-        records.problems.append("There is no logs folder on this computer, so no saved records can be shown.")
+        records.problems.append("There is no logs folder here, so no saved records can be shown. It exists only where the "
+                                "agents were run; a deployment has none.")
         return records
     for kind, (file, _, _, _) in TABLES.items():
         if file is None:
@@ -216,7 +217,7 @@ def until(records, now):
 
 def read_hopsworks_safely():
     """read_hopsworks() with the dashboard's time limit. Raises data.SourceUnavailable with a safe message."""
-    from dashboard.data import SourceUnavailable, with_deadline
+    from dashboard.data import SourceUnavailable, describe_failure, with_deadline
     from src.utils.config import HOPSWORKS_API_KEY
 
     if not HOPSWORKS_API_KEY:
@@ -227,7 +228,7 @@ def read_hopsworks_safely():
         raise
     except Exception as error:
         print(f"[WARNING] Dashboard: Hopsworks records failed: {type(error).__name__}")
-        raise SourceUnavailable("Hopsworks could not be reached") from error
+        raise SourceUnavailable(describe_failure(error)) from error
 
 
 def for_view(view, local=read_local, remote=read_hopsworks_safely):

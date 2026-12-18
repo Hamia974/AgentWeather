@@ -1,0 +1,18 @@
+# What the dashboard needs, and nothing else (Day 28). Streamlit Community Cloud installs the file next to the
+# entry point (dashboard/app.py) before the one at the repository root, so this file keeps a deployment free of the
+# training, explainability and agent packages. The versions are the tested ones in constraints.txt. Locally:
+#     pip install -r dashboard/requirements.txt -c constraints.txt
+streamlit==1.68.0
+altair==6.4.0
+pandas==2.3.3
+numpy==2.4.6
+scipy==1.18.1
+# The registered champions were pickled with exactly this version.
+scikit-learn==1.9.1
+joblib==1.6.0
+python-dotenv==1.2.4
+requests==2.34.2
+# Live mode only: read-only access to the feature store and the model registry.
+hopsworks[python]==5.2.3
+# On Linux hopsworks[python] installs hops-deltalake, which provides the same `deltalake` module.
+deltalake==1.7.0; sys_platform == "win32"

@@ -13,8 +13,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:  # streamlit puts dashboard/ on the path, not the repository root
     sys.path.insert(0, str(ROOT))
 
-import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
+
+from dashboard.hosting import apply_secrets  # noqa: E402
+
+# Before anything reads the settings: copy the hosting platform's secrets (Streamlit Community Cloud) into the
+# environment. A local .env still works and wins; without a secrets file st.secrets raises, which counts as empty.
+# Only the dashboard's own settings are copied (dashboard/hosting.py).
+apply_secrets(st.secrets)
+
+import pandas as pd  # noqa: E402
 
 from dashboard import components as ui  # noqa: E402
 from dashboard import data, forecast_page, monitor_page, overview, records, theme  # noqa: E402
@@ -87,13 +95,16 @@ def pick_moment():
     return pd.Timestamp(day).tz_localize(LOCAL_TZ) + pd.Timedelta(hours=hour)
 
 
+CAPTIONS = {"replay": "Recorded data from this computer, at a past moment you choose",
+            "live": "The latest data and models, read only", "demo": "Invented numbers, for trying the page"}
+
+
 def sidebar():
     """Returns (mode, moment to replay)."""
     with st.sidebar:
-        modes = list(data.MODES)
+        modes = data.available_modes()
         mode = st.radio("Data", modes, index=modes.index(data.default_mode()), format_func=data.MODES.get,
-                        captions=["Recorded data from this computer, at a past moment you choose",
-                                  "The latest data and models, read only", "Invented numbers, for trying the page"])
+                        captions=[CAPTIONS[m] for m in modes])
         moment = pick_moment() if mode == "replay" else None
         if mode == "live" and st.button("Refresh", width="stretch"):
             live_features.clear()

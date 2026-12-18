@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-18. Current position: **Day 27 completed. The CI runs on GitHub are still to be confirmed. Hopsworks writes are blocked by an external Hudi issue. Next: Day 28.**
+Last updated: 2026-12-18. Current position: **Day 28 partially completed: the deployment is prepared and tested, and waits for the owner's deployment on Streamlit Community Cloud and a check of the hosted URL. The CI runs on GitHub are still to be confirmed. Hopsworks writes are blocked by an external Hudi issue.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -44,8 +44,8 @@ Commit dates come from `git log`. Days 2–14 are development days, not calendar
 | 24 | Reusable inference layer | Completed (Hopsworks source verified on Day 26) | 2026-12-17 (b48e987) |
 | 25 | Streamlit dashboard foundation | Completed (live read verified on Day 26) | 2026-12-17 (3dd7810) |
 | 26 | Weather and air-quality forecast dashboard | Completed | 2026-12-17 (398994d) |
-| 27 | AI agent and model monitoring dashboard | Completed | 2026-12-18 |
-| 28 | Dashboard deployment | Planned | |
+| 27 | AI agent and model monitoring dashboard | Completed | 2026-12-18 (92fb94b) |
+| 28 | Dashboard deployment | Partially completed (prepared and tested; not yet deployed) | 2026-12-18 |
 | 29 | Complete system testing | Planned | |
 | 30 | Final documentation and demonstration | Planned | |
 
@@ -292,7 +292,7 @@ Objectives:
 Deliverables: monitoring dashboard with sections for agent activity, drift visualizations, model performance and explainability.
 
 #### Day 28: Dashboard deployment
-Status: **Planned.**
+Status: **Partially completed** (see the daily log).
 Objectives:
 1. Select a deployment platform.
 2. Configure environment variables and secrets.
@@ -1414,6 +1414,54 @@ Remaining tasks:
 - Model performance on live data ("Recent error") will appear once at least 24 forecasts per metric have a known outcome. This needs data collection, which is blocked by the Hopsworks write issue.
 - Day 28: a deployed dashboard has no `logs/`, so its Monitoring page can show only the Hopsworks tables (live) or the demo.
 - Still open: the owner's check of the CI runs on GitHub, the Hopsworks write fix, and approval of the clearer error messages.
+
+### Day 28: Dashboard deployment (2026-12-18)
+
+Status: **Partially completed.** The deployment is prepared, tested and documented; the platform is chosen. The app is not deployed yet: that needs the owner's sign-in on Streamlit Community Cloud (steps in `docs/deployment.md`). No hosted URL has been verified.
+
+Objectives (roadmap section 2): select a platform; configure environment variables and secrets; deploy the app; connect the data sources; verify model and feature access; test remotely; document. Objectives 3 and 6 wait for the owner.
+
+Implementation details (full explanation: `docs/deployment.md`):
+- **Platform: Streamlit Community Cloud.** Compared with Hugging Face Spaces and Render on Streamlit support, private repositories, secrets, limits, data access and cost. It runs the app unchanged from the private repository and has a secrets store. No framework change, no server or container.
+- **Packages** (`dashboard/requirements.txt`): only what the dashboard imports, pinned to `constraints.txt`. Community Cloud uses this file before the root one, so torch, statsmodels, SHAP and LangGraph are not installed. `ci_test` checks the pins; a new CI job installs the file on a clean machine and runs the dashboard tests.
+- **Secrets** (`dashboard/hosting.py`): the platform gives secrets as `st.secrets`, the project reads environment variables. `app.py` copies three names (`HOPSWORKS_API_KEY`, `HOPSWORKS_PROJECT`, `AGENTWEATHER_DASHBOARD_MODE`) into the environment before anything reads the settings; a value that is already set (a local `.env`) wins, other names are ignored, nothing is printed. `.streamlit/secrets.toml.example` lists the names only.
+- **Clear failure reasons** (`data.describe_failure`): a refused key, a timeout and anything else now give different sentences ("Hopsworks did not accept the API key", "did not answer in time", "could not be reached"). The error text is never shown. The model load (`live_engine`) is now guarded like the feature read.
+- **No saved data on a server:** "Saved data (replay)" is offered only when `data/features_cache.csv` exists (`data.available_modes`). Local replay is unchanged.
+- **No logs on a server:** the Monitoring page says there is no logs folder and shows only the Hopsworks agent tables (live) or the labelled demo. Nothing is invented.
+- **Models are not committed.** The 3 MB snapshot is a generated copy of the registry; live mode reads the registry.
+
+Files created: `dashboard/hosting.py`, `dashboard/hosting_test.py`, `dashboard/requirements.txt`, `.streamlit/secrets.toml.example`, `docs/deployment.md`.
+
+Files modified: `dashboard/app.py` (secrets bridge, modes in the sidebar), `dashboard/data.py` (`describe_failure`, guarded `live_engine`, `available_modes`), `dashboard/records.py` (failure reasons, logs message), `src/ci/ci_test.py` (pins of the new file), `.github/workflows/ci.yml` (job "Clean install of the dashboard requirements"), `CLAUDE.md`, `docs/dashboard.md`, `docs/ci_cd.md`, `docs/progress.md`.
+
+Commands executed:
+- `python -m src.ci.run_tests --jobs 3` in the project and in a fresh clone; `python -m pyflakes src dashboard`
+- Clean install, twice, in new Python 3.12 environments: `pip install -r dashboard/requirements.txt -c constraints.txt`, `pip check`
+- In that minimal environment, from a fresh clone without `.env`, `data/`, `logs/`, `models/`: `python -m src.ci.run_tests --only dashboard`, and `streamlit run dashboard/app.py` (no key; live without a key; a fake key in `.streamlit/secrets.toml`)
+- Read only, minimal environment, project folder with the local `.env`: `streamlit run dashboard/app.py` in live mode
+- Screenshots in headless Chrome: 1400 px and 390 px, light and dark, all three pages
+
+Test results (actual output):
+- Project: **24 passed, 0 failed, 24 modules**. Fresh clone: **24 passed, 0 failed, 24 modules** (no `.env`, `data/`, `logs/`, `models/`). pyflakes: no findings.
+- Clean install: the first attempt stopped with a pip "ResolutionImpossible" message (numpy/scikit-learn); the same command run again and a second fresh environment both installed cleanly, and `pip check` found no broken requirements. The first failure could not be reproduced.
+- Minimal environment, fresh clone: **4 passed, 0 failed** (the dashboard tests).
+- No key: demo data with "no Hopsworks API key is configured and there is no saved data on this computer"; replay not offered.
+- Fake key from `.streamlit/secrets.toml`: the key reached the app through the bridge, Hopsworks refused it, the page said "Hopsworks did not accept the API key" and showed the labelled demo. The extra `GROQ_API_KEY` in that file was not copied.
+- **Real live read (read only) with the minimal packages:** the last 96 h of features read (newest hour 13 December 19:00, so "The data is old" and the forecast is hidden, as designed), 8 of 8 registry models ready, 6 of 7 agent tables read (`weather_reports` timed out and was named on the page).
+- Layout: no sideways scrolling and no browser errors at 1400 px and 390 px, light and dark. One local test server stopped with a Windows socket error (WinError 64 in asyncio); it was restarted and the check repeated.
+- Security review of the change set: no key values in any changed file; no `.env`, `data/`, `logs/`, `models/` or secrets file staged.
+
+Issues encountered and fixes applied (for the report):
+- **An invalid key read as "could not be reached".** The owner could not tell a wrong key from a network problem. Fixed with `describe_failure`.
+- **A failed model load could stop the page,** because only the feature read was guarded. Now guarded.
+- **A server would offer replay with no saved data.** Now hidden there.
+- **First version of `hosting.py` imported Streamlit**, which the dashboard's separation test forbids. Moved the `st.secrets` read into `app.py`.
+
+Remaining tasks:
+- **Owner:** deploy on share.streamlit.io (main file `dashboard/app.py`, Python 3.12, secret `HOPSWORKS_API_KEY`), then share the URL or make the app public. Then: verify the hosted URL, startup, the three pages, the fallbacks and (only if seen) live data, and record it here.
+- The first GitHub run of the new CI job is to be checked on GitHub.
+- Live data stays old until the Hopsworks write problem is fixed and collection resumes.
+- Still open: the owner's check of the CI runs on GitHub, the Hopsworks write fix, and approval of the clearer error messages in the hourly summary.
 
 ---
 

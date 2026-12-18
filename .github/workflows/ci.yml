@@ -87,3 +87,19 @@ jobs:
         run: >-
           python -m src.ci.run_tests --only src.features --only src.agents --only src.forecast
           --only src.workflow --only retrain --only inference
+
+  dashboard-install:
+    name: Clean install of the dashboard requirements
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5   # no pip cache: this job proves the deployment's install works
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          pip install -r dashboard/requirements.txt -c constraints.txt
+          pip check
+      - name: Run the dashboard tests
+        run: python -m src.ci.run_tests --only dashboard

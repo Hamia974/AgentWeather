@@ -8,7 +8,7 @@ AgentWeather is an agentic weather and air-quality forecasting system for Lahore
 
 The system forecasts 8 outputs 24 hours ahead: `aqi`, `temp`, `precip`, `rain_prob` (stored as 0–1, shown as %), `humidity`, `uv_index`, `wind_speed` and `wind_dir`. Keep these metric definitions.
 
-Built so far (Days 2–27):
+Built so far (Days 2–28):
 - the hourly feature pipeline and a 2-year backfill;
 - EDA;
 - five model families compared;
@@ -22,12 +22,13 @@ Built so far (Days 2–27):
 - the hourly GitHub Actions workflow and its runner `src/workflow/hourly.py`, inactive until `AGENTWEATHER_MODE` is set (Day 22);
 - the CI workflow, the offline test runner and pinned dependencies (Day 23);
 - the reusable inference layer `src/forecast/inference.py` (Day 24);
-- the Streamlit dashboard in `dashboard/`: the Overview page (Day 25), the Forecast page (Day 26) and the Monitoring page (Day 27).
+- the Streamlit dashboard in `dashboard/`: the Overview page (Day 25), the Forecast page (Day 26) and the Monitoring page (Day 27);
+- the deployment setup for Streamlit Community Cloud (Day 28): `dashboard/requirements.txt`, the secrets bridge `dashboard/hosting.py`, `.streamlit/secrets.toml.example`, `docs/deployment.md`. The app itself is deployed by the owner on share.streamlit.io; the hosted URL is not verified yet.
 
 **Hopsworks writes are blocked (since 2026-12-13).** The `raw_observations` v2 materialization job fails inside Hudi's `column_stats` metadata ("Index 9 out of bounds for length 7"). Hopsworks support has been contacted. Until they confirm a fix, do not run `collect`, `live`, `run_pipeline` or `fill_gaps --apply`, and do not set `AGENTWEATHER_MODE`. Reads work. Details: `docs/progress.md`, Day 22 follow-up.
 
 Not built yet:
-- the deployment of the dashboard (Day 28);
+- the verified hosted dashboard (Day 28, waiting for the owner's deployment);
 - notebooks (`notebooks/` is empty).
 
 ## Roadmap and status
@@ -59,8 +60,8 @@ The full objectives and deliverables for every day are in **`docs/progress.md`, 
 | 25 | Streamlit dashboard foundation (`dashboard/`) | Completed (live read verified on Day 26) |
 | 26 | Forecast dashboard (`dashboard/forecast_page.py`, `explore.py`) | Completed |
 | 27 | Agent and model monitoring dashboard (`dashboard/monitor_page.py`, `monitor.py`, `records.py`) | Completed |
-| 28 | Dashboard deployment | **Next** |
-| 29 | Complete system testing | Planned |
+| 28 | Dashboard deployment | **In progress**: prepared and tested; waiting for the owner's deployment and a check of the hosted URL |
+| 29 | Complete system testing | Next, after Day 28 is verified |
 | 30 | Final documentation and demonstration | Planned |
 
 ## Working rules
@@ -127,7 +128,7 @@ Hourly workflow (Day 22; details: `docs/hourly_workflow.md`):
 - It retries only temporary errors and never retries the live graph. Logs go to `logs/hourly/<run_id>/`, and the exit code is 1 when any stage failed.
 - On GitHub, scheduled runs are skipped until the repository variable `AGENTWEATHER_MODE` is set. `collect` and `live` start Hopsworks writes (**needs approval**). The workflow installs `requirements-hourly.txt` with `constraints.txt`.
 
-Dashboard (Days 25–27, read only; details: `docs/dashboard.md`): `streamlit run dashboard/app.py`. `AGENTWEATHER_DASHBOARD_MODE=replay|live|demo` sets the first mode (default: saved data, else demo).
+Dashboard (Days 25–28, read only; details: `docs/dashboard.md`): `streamlit run dashboard/app.py`. `AGENTWEATHER_DASHBOARD_MODE=replay|live|demo` sets the first mode (default: saved data, else demo). Deployment (Day 28; details: `docs/deployment.md`): Streamlit Community Cloud, main file `dashboard/app.py`, Python 3.12, packages from `dashboard/requirements.txt` (install locally with `-c constraints.txt`), secrets `HOPSWORKS_API_KEY` (+ optional `HOPSWORKS_PROJECT`, `AGENTWEATHER_DASHBOARD_MODE`) in the platform's secrets box.
 
 Explainability: `python -m src.explain.explain --offline`
 
@@ -138,9 +139,9 @@ Explainability: `python -m src.explain.explain --offline`
 - `src.agents.alert_test`, `src.agents.report_test`, `src.agents.drift_test`, `src.agents.graph_test`
 - `src.workflow.hourly_test`, `src.workflow.process_test`
 - `src.ci.ci_test`
-- `dashboard.dashboard_test`, `dashboard.forecast_page_test`, `dashboard.monitor_page_test`
+- `dashboard.dashboard_test`, `dashboard.forecast_page_test`, `dashboard.monitor_page_test`, `dashboard.hosting_test`
 
-CI (`.github/workflows/ci.yml`, details: `docs/ci_cd.md`) runs on every push and pull request: compile, `ruff check src dashboard` (rules E9 and F, `ruff.toml`), a clean install and all offline tests. It gets no secrets and never contacts Hopsworks; keep it separate from the hourly workflow.
+CI (`.github/workflows/ci.yml`, details: `docs/ci_cd.md`) runs on every push and pull request: compile, `ruff check src dashboard` (rules E9 and F, `ruff.toml`), a clean install and all offline tests, plus clean installs of `requirements-hourly.txt` and `dashboard/requirements.txt` with their tests. It gets no secrets and never contacts Hopsworks; keep it separate from the hourly workflow.
 
 ## Feature pipeline architecture
 
@@ -211,6 +212,9 @@ CI (`.github/workflows/ci.yml`, details: `docs/ci_cd.md`) runs on every push and
 - Never present demo, replayed, old or imputed values as current observations. `View.source` is what is really shown; `View.mode` is what the visitor chose.
 - Live reads go through `data.with_deadline` (120 s): a Hopsworks login can hang for many minutes without a network.
 - A new page is a module with `render(view, colors)` plus one line in `PAGES` (`app.py`).
+- Hosting (Day 28): `app.py` calls `hosting.apply_secrets(st.secrets)` before importing anything that reads settings. It copies only `HOPSWORKS_API_KEY`, `HOPSWORKS_PROJECT` and `AGENTWEATHER_DASHBOARD_MODE`, and never overwrites a value already set (a local `.env` wins). Keep `hosting.py` free of Streamlit.
+- A deployment has no `data/`, `logs/` or `models/` (git-ignored, never committed). Replay is offered only when the saved file exists (`data.available_modes`); live uses the Model Registry; Monitoring says there is no logs folder. A failed Hopsworks read shows only `data.describe_failure(error)` (key refused / no answer in time / not reachable), never the error text.
+- Keep `dashboard/requirements.txt` to what the dashboard imports, pinned to `constraints.txt` (`ci_test` checks it; the CI job "Clean install of the dashboard requirements" installs it).
 
 ## Agents
 

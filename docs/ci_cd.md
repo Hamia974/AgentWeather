@@ -16,6 +16,7 @@
 | Compile and lint | `compileall` (every file parses), then `ruff` with the `E9` and `F` rules: undefined names, unused imports and variables. No style rules. |
 | Offline tests (full install) | installs `requirements.txt` on a clean machine, `pip check`, `pip list`, all test modules; the report is kept 14 days as the artifact `test-report-<run id>` |
 | Clean install of the hourly requirements | installs only `requirements-hourly.txt`, without a cache, and runs the tests of the hourly path |
+| Clean install of the dashboard requirements (Day 28) | installs only `dashboard/requirements.txt`, without a cache, `pip check`, and runs the dashboard tests: the same packages as the hosted dashboard |
 
 The result table appears on the run page. A failing module also prints its last 40 lines in the log.
 
@@ -49,6 +50,7 @@ The guard does not cover libraries that open connections in C code (for example 
 | `requirements-hourly.txt` | direct packages of the hourly run, exact versions |
 | `requirements.txt` | the file above + matplotlib, statsmodels, torch, shap, lime, streamlit, altair |
 | `requirements-ci.txt` | ruff |
+| `dashboard/requirements.txt` | Day 28: what the deployed dashboard installs (Streamlit, Altair, pandas, NumPy, SciPy, scikit-learn, joblib, python-dotenv, requests, hopsworks) |
 | `constraints.txt` | exact versions of every direct and indirect package |
 
 Install with `pip install -r requirements.txt -c constraints.txt` on Python 3.12.
@@ -64,7 +66,7 @@ Take care with two packages:
 
 ## Deployment
 
-There is no separate deployment step for the pipeline: GitHub Actions runs the code that is on `main`.
+There is no separate deployment step for the pipeline: GitHub Actions runs the code that is on `main`. The dashboard is deployed separately, on Streamlit Community Cloud, which also follows `main` (`docs/deployment.md`).
 1. Push to a branch, open a pull request, wait for a green CI.
 2. Merge to `main`.
 3. Run the hourly workflow manually in `dry-run` mode and read its summary.

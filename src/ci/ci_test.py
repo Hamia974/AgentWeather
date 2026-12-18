@@ -96,7 +96,7 @@ def pins(path):
 
 
 fixed = pins("constraints.txt")
-for path in ("requirements.txt", "requirements-hourly.txt"):
+for path in ("requirements.txt", "requirements-hourly.txt", "dashboard/requirements.txt"):
     for name, version in pins(path).items():
         assert version <= fixed.get(name, set()), f"{path}: {name} {version} is not in constraints.txt ({fixed.get(name)})"
 for path in (".github/workflows/ci.yml", ".github/workflows/hourly_pipeline.yml"):
