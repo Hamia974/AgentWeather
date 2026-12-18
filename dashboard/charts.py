@@ -158,3 +158,29 @@ def comparison_chart(rows, metric, window, colors, height=TALL):
                                           *[alt.Tooltip(f"{k}:N", title=k) for k in kinds]], colors)
     return _finish(layers, height, f"{title}: the forecast compared with {' and '.join(k.lower() for k in kinds if k != 'Forecast')}",
                    colors)
+
+
+def bar_chart(rows, colors, unit="%", description="", decimals=0, limit=None):
+    """Horizontal bars, largest first, one colour (a magnitude, not a category). rows: label, value.
+    Each bar has its value written at its end and in the readout; the table twin is on the page.
+    limit: (value, text) draws a dashed line, for example where drift starts."""
+    rows = rows.dropna(subset=["value"]).assign(text=lambda r: [f"{v:.{decimals}f}{unit}" for v in r["value"]])
+    if not len(rows):
+        rows = pd.DataFrame({"label": [], "value": [], "text": []})
+    order = list(rows.sort_values("value", ascending=False)["label"])
+    y = alt.Y("label:N", sort=order, title=None, axis=alt.Axis(labelLimit=260, labelColor=colors["ink"], labelFontSize=12))
+    top = max(float(rows["value"].max()) if len(rows) else 0, limit[0] if limit else 0, 0) * 1.18 or 1
+    low = min(float(rows["value"].min()) if len(rows) else 0, 0) * 1.18
+    x = alt.X("value:Q", title=None, scale=alt.Scale(domain=[low, top]), axis=alt.Axis(tickCount=4, format="~g"))
+    base = alt.Chart(rows)
+    tooltip = [alt.Tooltip("label:N", title="Input" if unit == "%" else "Metric"), alt.Tooltip("text:N", title="Value")]
+    bars = base.mark_bar(color=colors["forecast"], cornerRadiusEnd=4, height={"band": 0.55}).encode(x=x, y=y, tooltip=tooltip)
+    labels = base.mark_text(align="left", dx=5, color=colors["muted"], fontSize=11).encode(
+        x=alt.X("value:Q", scale=alt.Scale(domain=[low, top])), y=y, text="text:N")
+    layers = [alt.Chart(pd.DataFrame({"z": [0]})).mark_rule(color=colors["axis"]).encode(x="z:Q"), bars, labels]
+    if limit:
+        line = alt.Chart(pd.DataFrame({"z": [limit[0]], "t": [limit[1]]}))
+        layers += [line.mark_rule(color=colors["muted"], strokeDash=[4, 3]).encode(x=alt.X("z:Q", scale=alt.Scale(domain=[low, top]))),
+                   line.mark_text(align="left", dx=4, dy=-6, baseline="bottom", color=colors["muted"], fontSize=11).encode(
+                       x=alt.X("z:Q", scale=alt.Scale(domain=[low, top])), y=alt.value(0), text="t:N")]
+    return _finish(layers, 34 * max(len(rows), 1) + 20 + (14 if limit else 0), description, colors)

@@ -64,7 +64,7 @@ Dotted arrows are conditional edges. When the run is started with `run_drift=Fal
   - **Fail safe:** when the keys cannot be read (offline, or a read error), nothing is written. A failed read or insert is contained like any node failure, and alerts and reports still run.
   - Naive fallbacks are written with their `naive_fallback` label (as `run_forecast` does), so the ledger records what the system really forecast. Model drift excludes them, and also excludes invalid rows (`drift_agent.eligible_forecasts`, `invalid` count).
   - The node logs one `ledger_<status>` decision: `written`, `dry_run`, `duplicate`, `nothing_valid`, `not_checked` or `disabled`.
-- **Logs:** a single `AgentLogger` is shared by all nodes and flushed once in `finish`. `finish` also logs a `run_finished` decision with the steps and errors.
+- **Logs:** a single `AgentLogger` is shared by all nodes and flushed once in `finish`. `finish` also logs a `run_finished` decision with the steps and errors, and since Day 27 `dry_run` (true for a test run), which the Monitoring page shows.
 
 ## 4. State
 - `steps` and `errors` use the `operator.add` reducer, so each node appends to them.

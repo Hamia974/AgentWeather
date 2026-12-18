@@ -1,6 +1,6 @@
-# Dashboard (Days 25–26)
+# Dashboard (Days 25–27)
 
-A Streamlit app with two pages. **Overview** (Day 25) shows Lahore's weather and air quality, how far the data can be trusted, and the next 24 hours for all 8 metrics. **Forecast** (Day 26) explores one metric in detail. It only reads: it never writes to Hopsworks, trains or registers models.
+A Streamlit app with three pages. **Overview** (Day 25) shows Lahore's weather and air quality, how far the data can be trusted, and the next 24 hours for all 8 metrics. **Forecast** (Day 26) explores one metric in detail. **Monitoring** (Day 27) shows what the agents, the drift checks, the retraining controller and the hourly runs recorded. It only reads: it never writes to Hopsworks, trains or registers models.
 
 ## Run it
 
@@ -58,6 +58,32 @@ Where its numbers come from, and what it does not claim:
 - **One day is not an evaluation.** The comparison describes the chosen day only.
 - The health advice is general information, not medical advice.
 
+## The Monitoring page
+
+It shows recorded facts only. A line at the top says where the records come from and how old the newest one is. When it is more than 3 hours old, a sentence says that the page describes the system as it was.
+
+| Where the records come from | Saved data and replay | Live | Demo |
+|---|---|---|---|
+| `logs/*.jsonl`, `logs/hourly/*/summary.json` (every run, test runs included; not in Git) | Yes | Yes | No |
+| Hopsworks tables `agent_decision_log`, `agent_call_log`, `agent_failure_log`, `drift_log`, `retrain_log`, `alerts`, `weather_reports` (real runs only) | No | Yes | No |
+| Invented records in `demo.py`, labelled "Invented example records" | No | No | Yes |
+
+A replay shows only what had been recorded at the chosen time. A table that cannot be read gives a sentence at the top; the other sections still render. Published alerts and reports exist only in Hopsworks, so they appear only in live mode.
+
+Five summary cards (last agent run, drift, models, retraining, last hourly run), then six tabs:
+1. **Agent runs:** the recent runs with their result (completed, skipped, failed, not recorded) and whether they were test runs, then the steps of one run in execution order. A step that did not run says why: old data, a failed Alert Agent, no report needed, drift turned off.
+2. **Alerts and reports:** active published alerts (hazard still ahead, forecast at most 24 hours old), the latest report, what the Alert and Report Agents did, and the LLM calls: successful, failed, and how many texts came from templates.
+3. **Drift:** the latest saved check, with data drift and model drift in separate tabs: a score chart with the drift threshold (only checks that were assessed), and a table with result, score, data used, time window and the recorded reason. Then later checks that kept only a summary.
+4. **Models:** the model of each metric with its version, training date, the tested error stored in the model file, the simple rule's error and the recent error from the drift check. A bar chart compares each model with the simple rule, and a SHAP chart shows which inputs matter most (`docs/explain/`).
+5. **Retraining:** four counts that are never mixed up (requests, runs, trained, registered), and the latest run with each eligibility check and its reason.
+6. **Pipeline:** data freshness and the latest hourly run with its stages and errors.
+
+Rules of this page:
+- **"Not enough data" is not "no drift".** A check without enough live hours or forecasts is shown as "Not assessed" or "Not enough data", is left out of the score chart, and never counts as a pass. Before Day 27 the Drift Agent wrote "no drift" in that case; the page reads the recorded counts instead, and the agent now writes "drift not assessed: not enough data".
+- **Drift checks from before 12 December 2026** used the Day 14 method, which also counted recovered hours. They are marked.
+- **A missing value is "Not recorded",** never a guessed status. Older runs did not record whether they were test runs; since Day 27 the graph records it (`dry_run` in `run_finished`).
+- **No number is calculated as a score.** Errors come from the model files, drift scores from the drift log.
+
 ## Rules for honest numbers
 
 - A missing or filled-in (imputed) value is shown as "–" and as a gap in the chart, never as 0 or as an observation.
@@ -73,22 +99,27 @@ Where its numbers come from, and what it does not claim:
 | `overview.py` | The Overview page: the order of the sections |
 | `forecast_page.py` | The Forecast page: its controls and the order of its sections |
 | `explore.py` | The calculations of the Forecast page: figures, comparisons, AQI sources, categories, model facts (no Streamlit) |
+| `monitor_page.py` | The Monitoring page: its tabs and the order of its sections |
+| `records.py` | Reads the records: local logs, Hopsworks tables (live, read only), demo; `for_view()` (no Streamlit) |
+| `monitor.py` | The calculations of the Monitoring page: runs, steps, drift, LLM, retraining, models, SHAP, in plain words (no Streamlit) |
 | `components.py` | Cards, notices, titles; returns HTML, loads nothing |
-| `charts.py` | The hourly chart of a metric and the comparison chart |
+| `charts.py` | The hourly chart of a metric, the comparison chart, and horizontal bars (Day 27) |
 | `data.py` | Sources, fallbacks, observed history, forecast table, notices; `build_view()` returns a `View` |
 | `formatting.py` | Values, units, times and reasons as text |
 | `theme.py`, `.streamlit/config.toml` | Colours (light and dark) and spacing |
-| `demo.py` | The invented demo table |
+| `demo.py` | The invented demo table and demo monitoring records |
 | `test_doubles.py` | Small stand-in models and tables, used only by the tests |
 
 Forecasts come from `InferenceEngine.predict` (`src/forecast/inference.py`). The dashboard has no forecasting or model-loading code; its test checks that.
 
-**To add a page (Day 27):** write a module with `render(view, colors)` and add one line to `PAGES` in `app.py`. The page choice then shows it.
+**To add a page:** write a module with `render(view, colors)` and add one line to `PAGES` in `app.py`. The page choice then shows it. The Monitoring page also gets its records: `PAGES` passes `view_records(view)`.
 
 ## Tests
 
-Both are offline and part of `python -m src.ci.run_tests`.
+All three are offline and part of `python -m src.ci.run_tests`.
 
 `python -m dashboard.dashboard_test` checks formatting, missing and invalid values, old data, fallbacks, every source and a hanging connection, the chart definitions, and runs the real page in all three modes with Streamlit's test tool.
 
 `python -m dashboard.forecast_page_test` checks the calculations of the Forecast page (right hour, wind direction around north, AQI sources, replay outcome), missing values, fallbacks and old data, that model facts come only from the model file, the comparison chart, and the real page for all 8 metrics.
+
+`python -m dashboard.monitor_page_test` checks reading the logs (damaged lines, missing files, nothing from after the chosen time), every source and its failures, that not enough data is never shown as no drift, runs and steps, the LLM counts, active alerts, the four retraining counts, model facts and SHAP shares, and the real page in all three modes, without real logs and without logging in.

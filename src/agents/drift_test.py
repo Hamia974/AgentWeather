@@ -190,6 +190,13 @@ assert d.decide_actions([mk("drift", kind="model", feat_="")], now - pd.Timedelt
 warn = [mk("warning")]
 out = d.decide_actions(warn, None, now)
 assert not out["retrain"] and warn[0]["action"] == "logged" and out["n_drift"] == 0 and out["reason"] == "no drift"
+# Day 27: checks without enough data are never reported as "no drift"
+short = {**mk("insufficient_data"), "score": np.nan}
+out = d.decide_actions([dict(short), dict(short)], None, now)
+assert out["reason"] == "drift not assessed: not enough data" and (out["assessed"], out["not_assessed"]) == (0, 2)
+out = d.decide_actions([mk("ok"), dict(short)], None, now)
+assert out["reason"] == "no drift in 1 assessed check(s); 1 not assessed (not enough data)" and not out["retrain"]
+assert d.decide_actions([], None, now)["reason"] == "drift not assessed: not enough data"
 # AQI data drift is alert-only: aqi + 2 other features is not 3 eligible triggers
 mixed = [mk("drift", metric="aqi", feat_="aqi", trigger=False), mk("drift", feat_="temp"), mk("drift", metric="humidity", feat_="humidity")]
 out = d.decide_actions(mixed, None, now)

@@ -8,7 +8,7 @@ AgentWeather is an agentic weather and air-quality forecasting system for Lahore
 
 The system forecasts 8 outputs 24 hours ahead: `aqi`, `temp`, `precip`, `rain_prob` (stored as 0–1, shown as %), `humidity`, `uv_index`, `wind_speed` and `wind_dir`. Keep these metric definitions.
 
-Built so far (Days 2–26):
+Built so far (Days 2–27):
 - the hourly feature pipeline and a 2-year backfill;
 - EDA;
 - five model families compared;
@@ -22,12 +22,12 @@ Built so far (Days 2–26):
 - the hourly GitHub Actions workflow and its runner `src/workflow/hourly.py`, inactive until `AGENTWEATHER_MODE` is set (Day 22);
 - the CI workflow, the offline test runner and pinned dependencies (Day 23);
 - the reusable inference layer `src/forecast/inference.py` (Day 24);
-- the Streamlit dashboard in `dashboard/`: the Overview page (Day 25) and the Forecast page (Day 26).
+- the Streamlit dashboard in `dashboard/`: the Overview page (Day 25), the Forecast page (Day 26) and the Monitoring page (Day 27).
 
 **Hopsworks writes are blocked (since 2026-12-13).** The `raw_observations` v2 materialization job fails inside Hudi's `column_stats` metadata ("Index 9 out of bounds for length 7"). Hopsworks support has been contacted. Until they confirm a fix, do not run `collect`, `live`, `run_pipeline` or `fill_gaps --apply`, and do not set `AGENTWEATHER_MODE`. Reads work. Details: `docs/progress.md`, Day 22 follow-up.
 
 Not built yet:
-- the dashboard page of Day 27 (agents and model monitoring) and its deployment;
+- the deployment of the dashboard (Day 28);
 - notebooks (`notebooks/` is empty).
 
 ## Roadmap and status
@@ -58,8 +58,8 @@ The full objectives and deliverables for every day are in **`docs/progress.md`, 
 | 24 | Reusable inference layer (`src/forecast/inference.py`) | Completed (Hopsworks model source verified on Day 26) |
 | 25 | Streamlit dashboard foundation (`dashboard/`) | Completed (live read verified on Day 26) |
 | 26 | Forecast dashboard (`dashboard/forecast_page.py`, `explore.py`) | Completed |
-| 27 | Agent and model monitoring dashboard | **Next** |
-| 28 | Dashboard deployment | Planned |
+| 27 | Agent and model monitoring dashboard (`dashboard/monitor_page.py`, `monitor.py`, `records.py`) | Completed |
+| 28 | Dashboard deployment | **Next** |
 | 29 | Complete system testing | Planned |
 | 30 | Final documentation and demonstration | Planned |
 
@@ -127,7 +127,7 @@ Hourly workflow (Day 22; details: `docs/hourly_workflow.md`):
 - It retries only temporary errors and never retries the live graph. Logs go to `logs/hourly/<run_id>/`, and the exit code is 1 when any stage failed.
 - On GitHub, scheduled runs are skipped until the repository variable `AGENTWEATHER_MODE` is set. `collect` and `live` start Hopsworks writes (**needs approval**). The workflow installs `requirements-hourly.txt` with `constraints.txt`.
 
-Dashboard (Days 25–26, read only; details: `docs/dashboard.md`): `streamlit run dashboard/app.py`. `AGENTWEATHER_DASHBOARD_MODE=replay|live|demo` sets the first mode (default: saved data, else demo).
+Dashboard (Days 25–27, read only; details: `docs/dashboard.md`): `streamlit run dashboard/app.py`. `AGENTWEATHER_DASHBOARD_MODE=replay|live|demo` sets the first mode (default: saved data, else demo).
 
 Explainability: `python -m src.explain.explain --offline`
 
@@ -138,7 +138,7 @@ Explainability: `python -m src.explain.explain --offline`
 - `src.agents.alert_test`, `src.agents.report_test`, `src.agents.drift_test`, `src.agents.graph_test`
 - `src.workflow.hourly_test`, `src.workflow.process_test`
 - `src.ci.ci_test`
-- `dashboard.dashboard_test`, `dashboard.forecast_page_test`
+- `dashboard.dashboard_test`, `dashboard.forecast_page_test`, `dashboard.monitor_page_test`
 
 CI (`.github/workflows/ci.yml`, details: `docs/ci_cd.md`) runs on every push and pull request: compile, `ruff check src dashboard` (rules E9 and F, `ruff.toml`), a clean install and all offline tests. It gets no secrets and never contacts Hopsworks; keep it separate from the hourly workflow.
 
@@ -201,9 +201,10 @@ CI (`.github/workflows/ci.yml`, details: `docs/ci_cd.md`) runs on every push and
 
 ## Dashboard
 
-`dashboard/` (Days 25–26): `app.py` (frame, sidebar, caching, page choice) → `data.build_view(mode)` → `View` → `overview.render` or `forecast_page.render(view, colors)`.
+`dashboard/` (Days 25–27): `app.py` (frame, sidebar, caching, page choice) → `data.build_view(mode)` → `View` → `overview.render`, `forecast_page.render(view, colors)` or `monitor_page.render(view, colors, records)`.
 - Forecasts come only from `InferenceEngine.predict`. Do not add forecasting, model loading or writes to the dashboard (its test checks this).
-- Keep `data.py`, `explore.py`, `formatting.py`, `charts.py` and `components.py` free of Streamlit, so they can be tested. Page calculations belong in `explore.py`.
+- Keep `data.py`, `explore.py`, `records.py`, `monitor.py`, `formatting.py`, `charts.py` and `components.py` free of Streamlit, so they can be tested. Page calculations belong in `explore.py` or `monitor.py`.
+- Monitoring (Day 27): records come from `records.for_view(view)` (local `logs/`, plus the Hopsworks agent tables in live mode through `read_fg_if_exists` only, or invented demo records), filtered to `view.now`. Show only what was recorded; a missing value is "Not recorded". Never show `insufficient_data` as no drift (`monitor.drift_outcome`, `drift_verdict`), and keep a retraining request, a run, training and registration apart (`retrain_ladder`). The dashboard test forbids agent writers (`write_fg`, `save_*`, `run_graph`, `call_llm`, ...).
 - `View.outcome` (replay only) holds what was observed after the chosen time. Never mix it into `View.observed` or give it to a model.
 - Do not compare AQICN station readings with CAMS estimates: use `explore.same_source` and `aqi_sources`.
 - Model errors come only from the model file (`evaluation` in the inference result). Show "Not recorded" when there are none.
@@ -221,6 +222,7 @@ The three agents still work as standalone scripts. Since Day 18 they also run as
     - it skips every `(origin_key, metric)` already in the ledger;
     - it writes nothing when the existing keys cannot be read (offline or on an error).
     - Naive fallbacks are recorded, labelled. Model drift ignores them and invalid rows. `--no-ledger` disables the node.
+  - `finish` logs `run_finished` with the steps, errors, curve status and (Day 27) `dry_run`.
   - Routing: a curve with status `stale_data` or `low_coverage` (or a failed forecast) skips alert and report and goes to drift. A failed alert skips the report.
   - `guarded()` turns a node exception into `state["errors"]` plus a `node_failed` decision.
   - One `AgentLogger` is flushed once in `finish`.
@@ -238,6 +240,7 @@ The three agents still work as standalone scripts. Since Day 18 they also run as
   - only **genuine live hours** count: `raw_observations` has `aqicn_aqi` or `ow_temp`, and the metric is not imputed. A feature needs ≥ 72 such hours;
   - model drift skips `naive_fallback`, `bootstrap-*` runs and retro-computed rows (`created_at − origin_time` > 3 h). A metric needs ≥ 24 resolved forecasts from ≥ 12 origin hours;
   - AQI data drift is alert-only (AQICN vs CAMS). There is no retrain request when earlier requests cannot be read (the cooldown is unknown);
+  - when no check had enough data the reason is "drift not assessed: not enough data", never "no drift" (Day 27; `assessed` / `not_assessed` counts in the outcome);
   - `save_drift_log` keeps `logs/drift_log.jsonl`, uploads with `wait=True`, and logs `drift_log_upload_failed` with the error. The column is `feature_name`;
   - writes `retrain=true/false` to `GITHUB_OUTPUT` and `drift_report.md`. It never trains or registers models.
 

@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-17. Current position: **Day 26 completed. The CI runs on GitHub are still to be confirmed. Hopsworks writes are blocked by an external Hudi issue. Next: Day 27.**
+Last updated: 2026-12-18. Current position: **Day 27 completed. The CI runs on GitHub are still to be confirmed. Hopsworks writes are blocked by an external Hudi issue. Next: Day 28.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -43,8 +43,8 @@ Commit dates come from `git log`. Days 2–14 are development days, not calendar
 | 23 | CI/CD and automated quality checks | Completed (first GitHub CI run to be confirmed) | 2026-12-17 (4aa8745) |
 | 24 | Reusable inference layer | Completed (Hopsworks source verified on Day 26) | 2026-12-17 (b48e987) |
 | 25 | Streamlit dashboard foundation | Completed (live read verified on Day 26) | 2026-12-17 (3dd7810) |
-| 26 | Weather and air-quality forecast dashboard | Completed | 2026-12-17 |
-| 27 | AI agent and model monitoring dashboard | Planned | |
+| 26 | Weather and air-quality forecast dashboard | Completed | 2026-12-17 (398994d) |
+| 27 | AI agent and model monitoring dashboard | Completed | 2026-12-18 |
 | 28 | Dashboard deployment | Planned | |
 | 29 | Complete system testing | Planned | |
 | 30 | Final documentation and demonstration | Planned | |
@@ -278,7 +278,7 @@ Objectives:
 Deliverables: interactive forecasting dashboard, weather and AQI charts, forecast data integration.
 
 #### Day 27: AI agent and model monitoring dashboard
-Status: **Planned.**
+Status: **Completed** (2026-12-18).
 Objectives:
 1. Active weather alerts.
 2. Generated weather reports.
@@ -1370,6 +1370,50 @@ Remaining tasks:
 - A live page with a *current* forecast can be seen only when new data is collected again (blocked by the Hopsworks write issue).
 - The observed-afterwards view judges one day. Errors over many live days belong to Day 27 (model monitoring) and need live ledger data.
 - Still open: the owner's check of the CI runs on GitHub, the Hopsworks write fix, approval of the clearer error messages, and the data source of a deployed dashboard (Day 28).
+
+### Day 27: AI agent and model monitoring dashboard (2026-12-18)
+
+Status: **Completed.** The page works with the saved records, the demo, and live Hopsworks reads. A live read of the agent tables was partly successful (see the test results).
+
+Objectives (roadmap section 2): active weather alerts; generated weather reports; agent decisions; LLM success and failure; data drift and model drift; model performance metrics; SHAP visualizations; model version and last update. The owner's request added: graph steps and their order, skipped work and its reason, drift windows and sample sizes, retraining eligibility, and the hourly pipeline.
+
+Implementation details (full explanation: `docs/dashboard.md`, section "The Monitoring page"):
+- **A third page, Monitoring,** with five summary cards and six tabs: Agent runs, Alerts and reports, Drift, Models, Retraining, Pipeline.
+- **Records** (`dashboard/records.py`): the local logs (`logs/*.jsonl`, hourly summaries), the Hopsworks agent tables in live mode (read only, `read_fg_if_exists`, which never creates a table), or invented demo records. They are merged by id and filtered to the time shown, so a replay never shows later records. A table that cannot be read adds a sentence and the other sections still render.
+- **Interpretation** (`dashboard/monitor.py`): the state of every run and step, with the reason a step did not run; LLM calls and template use; active alerts; the latest drift check, data and model drift apart, with window, data used and reason; the four retraining counts (requests, runs, trained, registered); model facts; SHAP shares with plain feature names.
+- **No invented numbers:** errors come from the model files and drift scores from the drift log. A missing value is "Not recorded".
+
+Production changes (small, tested):
+- `drift_agent.decide_actions`: when no check had enough data, the reason was "no drift". It is now "drift not assessed: not enough data", and a mix says how many checks were assessed. Retraining decisions are unchanged. `drift_test` has the new cases.
+- `graph.py`: `run_finished` also records `dry_run`. Before Day 27 a test run could not be told from a real one; older runs are shown as "Not recorded".
+
+Files created: `dashboard/monitor_page.py`, `dashboard/monitor.py`, `dashboard/records.py`, `dashboard/monitor_page_test.py`.
+
+Files modified: `dashboard/app.py` (third page, cached record reads), `charts.py` (bar chart), `components.py`, `theme.py`, `demo.py` (demo records), `dashboard_test.py` (stricter separation check: no agent writers, only `read_fg_if_exists` from `src.agents.storage`); `src/agents/drift_agent.py`, `drift_test.py`, `graph.py`; `CLAUDE.md`, `docs/dashboard.md`, `docs/drift_monitoring.md`, `docs/agent_graph.md`, `docs/ci_cd.md`, `docs/progress.md`.
+
+Commands executed:
+- `python -m src.ci.run_tests --jobs 3` in the project and in a fresh clone; `python -m compileall -q src dashboard`; `python -m pyflakes src dashboard`
+- `python -m streamlit run dashboard/app.py` with screenshots in Chrome (1200 and 1400 px, 390 px phone; light and dark; replay and demo; all six tabs)
+- Read only: `dashboard.data.build_view("live")` and `dashboard.records.read_hopsworks_safely()`
+
+Test results (actual output):
+- Project: **23 passed, 0 failed, 23 modules**.
+- Fresh clone (no `data/`, `models/`, `logs/` or `.env`): **23 passed, 0 failed, 23 modules**.
+- pyflakes: no findings. Browser: no sideways scrolling, no console errors.
+- **Live read (read only):** the feature read timed out on the Hopsworks side ("Deadline Exceeded" after 3 attempts) and the page fell back to the saved data, as designed. A separate read of the agent tables returned 5 of 7 tables (`agent_decision_log` 6 rows, `drift_log` 16, `alerts` 2 from 6 December, `agent_failure_log` and `retrain_log` not created yet). `agent_call_log` and `weather_reports` timed out and were named on the page. Each table now gets one retry.
+- **What the real records say:** 19 runs from 6 to 13 December. Every drift check since 12 December is "not assessed" (1 live hour of 72 needed, 0 of 24 forecasts). Three retraining requests on 6 December came from the old drift method. One retraining run (13 December) only checked and was not eligible. No model was trained or registered.
+
+Issues encountered and fixes applied (for the report):
+- **"No drift" when nothing was assessed.** Records since 12 December said "no drift" although no check had enough data. Fixed in the Drift Agent, and the page reads the recorded counts, so old records are also shown correctly.
+- **Test runs could not be recognised.** The graph now records `dry_run`.
+- **A replay showed records from after the chosen time** in the first version. Records are now filtered to the time shown.
+- **A test used the wrong year:** the time filter hid the records of a June test view. The test now uses a December view.
+
+Remaining tasks:
+- Published alerts and reports appear only in live mode; a full live screen still needs a Hopsworks session without query timeouts.
+- Model performance on live data ("Recent error") will appear once at least 24 forecasts per metric have a known outcome. This needs data collection, which is blocked by the Hopsworks write issue.
+- Day 28: a deployed dashboard has no `logs/`, so its Monitoring page can show only the Hopsworks tables (live) or the demo.
+- Still open: the owner's check of the CI runs on GitHub, the Hopsworks write fix, and approval of the clearer error messages.
 
 ---
 

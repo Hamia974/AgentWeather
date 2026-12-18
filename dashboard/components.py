@@ -257,3 +257,55 @@ def model_panel(metric, forecast, facts):
     if forecast.status != "ok":
         reason = note(f"The newest forecast does not come from this model, because {fmt.REASONS.get(forecast.reason, 'of a problem')}.")
     return f'{reason}<div class="aw-strip">{"".join(cards)}</div>'
+
+
+# ---------- the Monitoring page (Day 27) ----------
+def chip(state, words=None):
+    """A state as a word with a coloured dot. The word carries the meaning; the colour repeats it."""
+    from dashboard.monitor import STATES
+
+    word, tone = STATES.get(state, STATES["unknown"])
+    return (f'<span class="aw-chip"><span class="aw-dot" style="background:var(--aw-{tone})"></span>'
+            f'{escape(words or word)}</span>')
+
+
+def step_list(steps):
+    """The graph's steps in execution order. steps: monitor.steps()."""
+    rows = "".join(f'<li><span class="n">{i}</span><span class="what">{escape(title)}</span>{chip(state)}'
+                   f'<span class="aw-note">{escape(text)}</span></li>' for i, (_, title, state, text) in enumerate(steps, 1))
+    return f'<ol class="aw-steps">{rows}</ol>'
+
+
+def entry_list(entries):
+    """[(time, state, text)] as a list, newest first."""
+    rows = "".join(f'<li><span class="when">{escape(fmt.clock(t))}</span>{chip(state)}<span class="aw-note">{escape(text)}</span></li>'
+                   for t, state, text in entries)
+    return f'<ul class="aw-entries">{rows}</ul>'
+
+
+def check_list(checks):
+    """Retraining checks: [(title, ok, required, detail)]."""
+    rows = "".join(
+        f'<li>{chip("done" if ok else "failed" if required else "warning", "Passed" if ok else "Not met" if required else "Advisory")}'
+        f'<span class="what">{escape(title)}</span><span class="aw-note">{escape(detail)}</span></li>'
+        for title, ok, required, detail in checks)
+    return f'<ul class="aw-checks">{rows}</ul>'
+
+
+def alert_cards(frame):
+    """Published alerts that are still ahead. frame: monitor.active_alerts()."""
+    cards = []
+    for _, a in frame.iterrows():
+        level = str(a.get("level_name") or "").capitalize()
+        rule = str(a.get("rule_id") or "").upper() if a.get("rule_id") == "aqi" else str(a.get("rule_id") or "").capitalize()
+        cards.append(card(f"{rule} {level}".strip(), str(a.get("value_text") or fmt.NO_VALUE), "",
+                          f"Expected around {fmt.clock(a['target_time'])}. {a.get('general') or ''}",
+                          "LLM text" if a.get("text_source") == "llm" else "Template text"))
+    return '<div class="aw-cards">' + "".join(cards) + "</div>"
+
+
+def report_card(report):
+    source = "written by the LLM" if report.get("text_source") == "llm" else "written from a template"
+    body = "".join(f"<p>{escape(p)}</p>" for p in str(report.get("body") or "").split("\n\n") if p.strip())
+    return (f'<div class="aw-card aw-report"><div class="aw-label"><span>{escape(fmt.clock(report["timestamp"]))}, '
+            f'{escape(source)}</span></div><h3>{escape(str(report.get("headline") or ""))}</h3>{body}</div>')

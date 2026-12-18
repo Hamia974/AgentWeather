@@ -222,6 +222,7 @@ def build_graph(services):
             "steps": state.get("steps", []), "errors": state.get("errors", []),
             "alerts": len(state.get("alerts") or []), "report": bool(state.get("report")),
             "curve": (state.get("curve_status") or {}).get("reason", "not built"),
+            "dry_run": state.get("dry_run", True),   # Day 27: lets the dashboard tell a test run from a real one
         })
         counts = logger.flush(upload=not state.get("dry_run", True))
         return {"steps": [f"finish:logged {counts}"]}

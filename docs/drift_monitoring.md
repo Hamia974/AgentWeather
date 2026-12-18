@@ -54,6 +54,8 @@ Retraining is requested only when **all** of these hold:
 
 A request is only a flag (`retrain=true` in `GITHUB_OUTPUT`). The Drift Agent never trains, registers or replaces a model. Automated retraining stays disabled until Day 21 is approved.
 
+**Day 27:** when no check had enough data, the reason is now "drift not assessed: not enough data" instead of "no drift", and with a mix it says how many checks were assessed. `decide_actions` also returns `assessed` and `not_assessed`, and `drift_check_finished` records them. The retraining rule is unchanged.
+
 ### 3.5 Drift log persistence
 - `to_log_frame` builds the frame with explicit types: string, UTC timestamp, double, bigint.
 - The column formerly called `feature` is now `feature_name`. Every agent table that does exist in Hopsworks uses plain column names, and `feature` was the one unusual name in the frame that never arrived. The table did not exist, so this is not a schema change of an existing feature group.

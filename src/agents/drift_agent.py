@@ -298,12 +298,23 @@ def decide_actions(rows, last_retrain_request, now, cooldown_hours=RETRAIN_COOLD
         parts.append(f"data drift in {len(data_drift)} feature(s): " + ", ".join(r["feature"] for r in data_drift))
     if alert_only:
         parts.append("alert-only data drift in " + ", ".join(r["feature"] for r in alert_only))
-    reason = "; ".join(parts) or "no drift"
+    # A check without enough data is not a check that found no drift (Day 27): say how many were really assessed.
+    assessed = sum(r["status"] != "insufficient_data" for r in rows)
+    unassessed = len(rows) - assessed
+    if parts:
+        reason = "; ".join(parts)
+    elif not assessed:
+        reason = "drift not assessed: not enough data"
+    elif unassessed:
+        reason = f"no drift in {assessed} assessed check(s); {unassessed} not assessed (not enough data)"
+    else:
+        reason = "no drift"
     if wants_retrain and not history_known:
         reason += " (earlier retrain requests could not be read, so no retraining is requested)"
     elif wants_retrain and in_cooldown:
         reason += f" (retraining already requested within {cooldown_hours} hours, not requesting again)"
-    return {"retrain": retrain, "wants_retrain": wants_retrain, "n_drift": len(drifted), "reason": reason}
+    return {"retrain": retrain, "wants_retrain": wants_retrain, "n_drift": len(drifted), "reason": reason,
+            "assessed": assessed, "not_assessed": unassessed}
 
 
 def team_message(rows, outcome, now):
@@ -466,7 +477,8 @@ def run_drift_checks(features, champions, now, logger, offline=False, dry_run=Fa
 
     logger.log_decision("drift_agent", "drift_check_finished", {
         "retrain": outcome["retrain"], "wants_retrain": outcome["wants_retrain"], "drift_events": outcome["n_drift"],
-        "reason": outcome["reason"], "live_hours": None if live_hours is None else len(live), "forecasts": counts})
+        "reason": outcome["reason"], "assessed": outcome["assessed"], "not_assessed": outcome["not_assessed"],
+        "live_hours": None if live_hours is None else len(live), "forecasts": counts})
     if not dry_run:
         save_drift_log(to_log_frame(rows, now, run_id), logger)
         if outcome["n_drift"]:

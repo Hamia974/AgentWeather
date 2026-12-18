@@ -238,11 +238,19 @@ for path in Path("dashboard").glob("*.py"):
     tree = ast.parse(path.read_text(encoding="utf-8"))
     used |= {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)} | {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
     imported |= {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-    if path.name not in ("app.py", "overview.py", "forecast_page.py"):
+    if path.name not in ("app.py", "overview.py", "forecast_page.py", "monitor_page.py"):
         assert "streamlit" not in {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}, path
 assert not used & {"insert_rows", "write_features", "write_raw", "write_ledger", "register", "fit", "joblib", "make_forecast",
-                   "future_curve", "to_csv", "load_features_incremental", "load_features_any"}, used
+                   "future_curve", "to_csv", "load_features_incremental", "load_features_any",
+                   # Day 27: the Monitoring page only reads what the agents recorded
+                   "write_fg", "save_alerts", "save_report", "save_drift_log", "notify_team", "set_github_output", "flush",
+                   "run_graph", "run_drift_checks", "run_alert_agent", "run_report_agent", "run_retraining", "call_llm"}, used
 assert {m for m in imported if m and m.startswith("src.forecast")} == {"src.forecast.forecast", "src.forecast.inference"}
+assert {m for m in imported if m and m.startswith(("src.agents", "src.training.retrain", "src.workflow"))} <= {
+    "src.agents.alert_rules", "src.agents.drift_agent", "src.agents.storage"}, imported
+storage = [a.name for path in Path("dashboard").glob("*.py") for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+           if isinstance(n, ast.ImportFrom) and n.module == "src.agents.storage" for a in n.names]
+assert set(storage) <= {"read_fg_if_exists"}, storage                          # reads only; a missing table is not created
 print("[ok] separation")
 
 # 9. the real page, run by Streamlit's test tool. Without data/ and models/ (GitHub) it must still work.

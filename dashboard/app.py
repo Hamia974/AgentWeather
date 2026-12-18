@@ -17,11 +17,12 @@ import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from dashboard import components as ui  # noqa: E402
-from dashboard import data, forecast_page, overview, theme  # noqa: E402
+from dashboard import data, forecast_page, monitor_page, overview, records, theme  # noqa: E402
 from dashboard.formatting import local  # noqa: E402
 from src.agents.alert_rules import LOCAL_TZ  # noqa: E402
 
-PAGES = {"Overview": overview.render, "Forecast": forecast_page.render}
+PAGES = {"Overview": overview.render, "Forecast": forecast_page.render,
+         "Monitoring": lambda view, colors: monitor_page.render(view, colors, view_records(view))}
 
 
 # A failed live read raises, and Streamlit does not cache exceptions: the next visit tries again.
@@ -47,6 +48,25 @@ def saved_features():
 @st.cache_resource(show_spinner="Loading the models...")
 def saved_engine():
     return data.saved_engine()
+
+
+@st.cache_data(ttl="15m", show_spinner="Reading the agent records from Hopsworks...")
+def live_records():
+    return records.read_hopsworks_safely()
+
+
+@st.cache_data(show_spinner="Reading the saved records...")
+def _saved_records(modified):  # `modified`: a new log line makes a new cache entry
+    return records.read_local()
+
+
+def saved_records():
+    files = list(records.LOG_DIR.glob("*.jsonl")) + list(records.HOURLY_DIR.glob("*/summary.json"))
+    return _saved_records(max((f.stat().st_mtime for f in files), default=0))
+
+
+def view_records(view):
+    return records.for_view(view, local=saved_records, remote=live_records)
 
 
 SOURCES = data.Sources(live_features, live_engine, saved_features, saved_engine)
@@ -78,6 +98,7 @@ def sidebar():
         if mode == "live" and st.button("Refresh", width="stretch"):
             live_features.clear()
             live_engine.clear()
+            live_records.clear()
     return mode, moment
 
 

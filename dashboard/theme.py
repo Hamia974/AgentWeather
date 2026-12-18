@@ -83,3 +83,25 @@ _RULES = """
   .aw-cards.four{grid-template-columns:repeat(2,minmax(0,1fr))}
   .aw-level{grid-template-columns:1fr auto}.aw-level .aw-note{grid-column:1/-1}}
 """
+_RULES += """
+.aw-chip{display:inline-flex;align-items:center;gap:.4rem;font-size:.82rem;font-weight:600;color:var(--aw-ink);
+  border:1px solid var(--aw-border);border-radius:999px;padding:.05rem .55rem;white-space:nowrap;background:var(--aw-surface)}
+.aw-steps,.aw-entries,.aw-checks{list-style:none;margin:.3rem 0 !important;padding:0 !important;border:1px solid var(--aw-border);border-radius:.6rem;
+  background:var(--aw-surface)}
+.aw-steps li,.aw-entries li,.aw-checks li{display:grid;gap:.25rem .8rem;align-items:baseline;padding:.55rem .9rem;
+  border-top:1px solid var(--aw-border);margin:0 !important}
+.aw-steps li:first-child,.aw-entries li:first-child,.aw-checks li:first-child{border-top:none}
+.aw-steps li{grid-template-columns:1.4rem minmax(140px,11rem) 8.5rem 1fr}
+.aw-entries li{grid-template-columns:auto 1fr;justify-items:start}.aw-entries li .aw-note{grid-column:1/-1}
+.aw-checks li{grid-template-columns:7rem minmax(160px,16rem) 1fr}
+.aw-steps .n{color:var(--aw-muted);font-variant-numeric:tabular-nums}
+.aw-steps .what,.aw-checks .what{color:var(--aw-ink);font-weight:600}
+.aw-entries .when{color:var(--aw-ink);font-variant-numeric:tabular-nums;font-size:.86rem}
+.aw-report h3{font-size:1.05rem;margin:.3rem 0 .4rem;color:var(--aw-ink)}
+.aw-report p{color:var(--aw-ink);font-size:.92rem;line-height:1.5;margin:.3rem 0}
+.aw-strip.five{grid-template-columns:repeat(5,minmax(0,1fr))}
+@media (max-width:1000px){.aw-strip.five{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:820px){.aw-steps li{grid-template-columns:1.4rem 1fr auto}.aw-steps li .aw-note{grid-column:2/-1}
+  .aw-entries li{grid-template-columns:1fr auto}.aw-entries li .aw-note{grid-column:1/-1}
+  .aw-checks li{grid-template-columns:auto 1fr}.aw-checks li .aw-note{grid-column:1/-1}}
+"""
