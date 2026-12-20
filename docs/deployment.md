@@ -1,6 +1,8 @@
 # Dashboard deployment (Day 28)
 
-The Streamlit dashboard (`dashboard/app.py`) runs on **Streamlit Community Cloud** and is deployed from the `main` branch of the GitHub repository. Hosting does not change what the dashboard does: it only reads, it never writes to Hopsworks, and it never runs agents, the pipeline, training or registration. Deploying the dashboard is separate from the hourly workflow, which stays inactive.
+The Streamlit dashboard (`dashboard/app.py`) runs on **Streamlit Community Cloud** and is deployed from the `main` branch of the GitHub repository.
+
+**Hosted URL:** <https://agentweather-yvse6i9hmynqopewomxv6j.streamlit.app/>. The app is shared by invitation (visitors sign in to Streamlit). It was deployed by the owner and checked by the owner on 2026-12-20; see `docs/progress.md`, Day 28 update. Hosting does not change what the dashboard does: it only reads, it never writes to Hopsworks, and it never runs agents, the pipeline, training or registration. Deploying the dashboard is separate from the hourly workflow, which stays inactive.
 
 ## Choice of platform
 

@@ -8,7 +8,7 @@ AgentWeather is an agentic weather and air-quality forecasting system for Lahore
 
 The system forecasts 8 outputs 24 hours ahead: `aqi`, `temp`, `precip`, `rain_prob` (stored as 0–1, shown as %), `humidity`, `uv_index`, `wind_speed` and `wind_dir`. Keep these metric definitions.
 
-Built so far (Days 2–28):
+Built so far (Days 2–30):
 - the hourly feature pipeline and a 2-year backfill;
 - EDA;
 - five model families compared;
@@ -23,13 +23,12 @@ Built so far (Days 2–28):
 - the CI workflow, the offline test runner and pinned dependencies (Day 23);
 - the reusable inference layer `src/forecast/inference.py` (Day 24);
 - the Streamlit dashboard in `dashboard/`: the Overview page (Day 25), the Forecast page (Day 26) and the Monitoring page (Day 27);
-- the deployment setup for Streamlit Community Cloud (Day 28): `dashboard/requirements.txt`, the secrets bridge `dashboard/hosting.py`, `.streamlit/secrets.toml.example`, `docs/deployment.md`. The app itself is deployed by the owner on share.streamlit.io; the hosted URL is not verified yet.
+- the deployment setup for Streamlit Community Cloud (Day 28): `dashboard/requirements.txt`, the secrets bridge `dashboard/hosting.py`, `.streamlit/secrets.toml.example`, `docs/deployment.md`. Deployed by the owner at https://agentweather-yvse6i9hmynqopewomxv6j.streamlit.app/ (shared by invitation; verified by the owner on 2026-12-20);
+- system testing (Day 29) and the final documentation (Day 30): `README.md` (architecture and workflow diagrams, results, references), `docs/screenshots/`, `docs/final_submission_audit.md`.
 
 **Hopsworks writes are blocked (since 2026-12-13).** The `raw_observations` v2 materialization job fails inside Hudi's `column_stats` metadata ("Index 9 out of bounds for length 7"). Hopsworks support has been contacted. Until they confirm a fix, do not run `collect`, `live`, `run_pipeline` or `fill_gaps --apply`, and do not set `AGENTWEATHER_MODE`. Reads work. Details: `docs/progress.md`, Day 22 follow-up.
 
-Not built yet:
-- the verified hosted dashboard (Day 28, waiting for the owner's deployment);
-- notebooks (`notebooks/` is empty).
+Not built: notebooks (`notebooks/` is empty; not required by the roadmap).
 
 ## Roadmap and status
 
@@ -60,9 +59,9 @@ The full objectives and deliverables for every day are in **`docs/progress.md`, 
 | 25 | Streamlit dashboard foundation (`dashboard/`) | Completed (live read verified on Day 26) |
 | 26 | Forecast dashboard (`dashboard/forecast_page.py`, `explore.py`) | Completed |
 | 27 | Agent and model monitoring dashboard (`dashboard/monitor_page.py`, `monitor.py`, `records.py`) | Completed |
-| 28 | Dashboard deployment | **In progress**: prepared and tested; waiting for the owner's deployment and a check of the hosted URL |
-| 29 | Complete system testing | Next, after Day 28 is verified |
-| 30 | Final documentation and demonstration | Planned |
+| 28 | Dashboard deployment | Completed (deployed; verified by the owner on 2026-12-20) |
+| 29 | Complete system testing | Completed, with documented limitations (Hopsworks writes blocked) |
+| 30 | Final documentation and demonstration | Completed (repository deliverables) |
 
 ## Working rules
 

@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-18. Current position: **Day 28 partially completed: the deployment is prepared and tested, and waits for the owner's deployment on Streamlit Community Cloud and a check of the hosted URL. The CI runs on GitHub are still to be confirmed. Hopsworks writes are blocked by an external Hudi issue.**
+Last updated: 2026-12-20. Current position: **All 30 days are done. The dashboard is deployed (Day 28, verified by the owner on 2026-12-20), system testing (Day 29) and the final documentation (Day 30) are done. Hopsworks writes are still blocked by an external Hudi issue, so no new data has been collected since 13 December 2026.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -45,9 +45,9 @@ Commit dates come from `git log`. Days 2–14 are development days, not calendar
 | 25 | Streamlit dashboard foundation | Completed (live read verified on Day 26) | 2026-12-17 (3dd7810) |
 | 26 | Weather and air-quality forecast dashboard | Completed | 2026-12-17 (398994d) |
 | 27 | AI agent and model monitoring dashboard | Completed | 2026-12-18 (92fb94b) |
-| 28 | Dashboard deployment | Partially completed (prepared and tested; not yet deployed) | 2026-12-18 |
-| 29 | Complete system testing | Planned | |
-| 30 | Final documentation and demonstration | Planned | |
+| 28 | Dashboard deployment | Completed (deployed; verified by the owner on 2026-12-20) | 2026-12-18 (a04ba52), verified 2026-12-20 |
+| 29 | Complete system testing | Completed, with documented limitations (ingestion into Hopsworks untestable while writes are blocked) | 2026-12-20 |
+| 30 | Final documentation and demonstration | Completed (repository deliverables) | 2026-12-20 |
 
 ---
 
@@ -292,7 +292,7 @@ Objectives:
 Deliverables: monitoring dashboard with sections for agent activity, drift visualizations, model performance and explainability.
 
 #### Day 28: Dashboard deployment
-Status: **Partially completed** (see the daily log).
+Status: **Completed** (2026-12-20 update in the daily log).
 Objectives:
 1. Select a deployment platform.
 2. Configure environment variables and secrets.
@@ -307,7 +307,7 @@ Deliverables: deployed dashboard, deployment configuration, secrets documentatio
 ### Phase 5: Final testing and project delivery
 
 #### Day 29: Complete system testing
-Status: **Planned.**
+Status: **Completed, with documented limitations** (see the daily log).
 Objectives: test the following.
 1. Offline tests.
 2. Data ingestion.
@@ -326,7 +326,7 @@ Objectives: test the following.
 Deliverables: end-to-end test report, bug-fix documentation, final verification checklist, updated README.
 
 #### Day 30: Final project documentation and demonstration
-Status: **Planned.**
+Status: **Completed** for the repository deliverables (see the daily log).
 Objectives: document the following.
 1. Complete project documentation.
 2. System architecture.
@@ -1462,6 +1462,90 @@ Remaining tasks:
 - The first GitHub run of the new CI job is to be checked on GitHub.
 - Live data stays old until the Hopsworks write problem is fixed and collection resumes.
 - Still open: the owner's check of the CI runs on GitHub, the Hopsworks write fix, and approval of the clearer error messages in the hourly summary.
+
+**Update (2026-12-20): deployment verified. Day 28 is now Completed.**
+- The owner deployed the app on Streamlit Community Cloud: <https://agentweather-yvse6i9hmynqopewomxv6j.streamlit.app/>.
+- The owner checked it in a browser on 2026-12-20:
+  - the Overview and Forecast pages load, and the Monitoring page is deployed;
+  - live mode is active and reports old data from 13 December 2026;
+  - the forecast is hidden because the data is older than 3 hours;
+  - the model information of all champions loads;
+  - no raw errors or secrets are shown.
+- Developer check on the same day: the URL redirects to the Streamlit sign-in page (`share.streamlit.io/-/auth/app`). The app is shared by invitation, not publicly, so it could not be opened without the owner's account. The hosted check above is therefore the owner's.
+- To match the hosted configuration, the same commit (`a04ba52`) was run from a fresh clone with only `dashboard/requirements.txt` installed, no local data, logs or models, and a Hopsworks key in the environment. Result:
+  - live features read (newest observation 13 Dec 2026, 19:00 Pakistan time);
+  - 8 of 8 registry models loaded;
+  - agent records read from Hopsworks;
+  - "data is old" and "forecast hidden" shown.
+
+  These captures are in `docs/screenshots/`.
+- **Data collection limitation, separate from the deployment:** the dashboard is deployed and working. It cannot show current conditions or a live forecast because no new data has been saved since the Hopsworks write failure (Day 22 follow-up). This is not a deployment fault.
+- **GitHub CI:** the owner reports having checked the GitHub Actions results manually on 2026-12-20. The job-level results were not supplied to this log, so it does not record which jobs passed.
+- **Two cosmetic dashboard issues** were found in the screenshots and left unchanged (no code changes were approved):
+  - the axis of the "How much better than the simple rule" chart reads `1e+1, 2e+1, 3e+1` instead of 10, 20, 30;
+  - the Monitoring source line says "Records from Hopsworks and this computer" even where there is no logs folder.
+
+### Day 29: Complete system testing (2026-12-20)
+
+Status: **Completed, with documented limitations.**
+- Every item on the Day 29 list was tested offline, and where possible against the real services in read-only mode.
+- Saving data into Hopsworks (ingestion end to end) and live agent writes could not be tested, because Hopsworks writes are blocked (Day 22 follow-up).
+- No production data, models, registry entries, feature groups or GitHub settings were changed.
+
+Objectives and results (roadmap section 2):
+
+| # | Area | How it was tested | Result |
+|---|---|---|---|
+| 1 | Offline tests | `python -m src.ci.run_tests --jobs 3` | **24 passed, 0 failed, 24 modules** |
+| 2 | Data ingestion | `python -m src.features.fetch_data` (fetch only, no writes) | AQICN, OpenWeather and Open-Meteo all answered for 2026-12-20 17:00 UTC. **Saving is blocked** (Hudi) |
+| 3 | Feature engineering | `pipeline_test`, `targets_test` | passed |
+| 4 | Forecasting | `python -m src.forecast.inference --offline --models snapshot --as-of 2026-12-13T08:00` | status `ok`, 24 of 24 future hours, all 8 outputs from the trained models |
+| 5 | Model loading | the same replay (snapshot); the hosted-style live run (Model Registry) | 8 of 8 models loaded from both sources |
+| 6 | LangGraph orchestration | `python -m src.agents.graph --dry-run --no-llm --offline --local` | load_data (17,745 rows) → forecast `stale_data` → record_forecast (0 written) → drift → finish. Routing around stale data works. Nothing sent to Hopsworks; the dry run added 5 records to the local `logs/agent_decision_log.jsonl`, as designed |
+| 7 | Alert Agent | `alert_test` | passed. Not run live: stale data stops it, as designed |
+| 8 | Weather Report Agent | `report_test` | passed. Same as above |
+| 9 | Drift Agent | `drift_test`; the dry run above | passed; live result "drift not assessed: not enough data" (correct: 1 live hour of the 72 needed) |
+| 10 | Retraining safeguards | `retrain_test` (eligibility, cooldown, isolated candidates, no registration without the option) | passed. Live training and registration not exercised (disabled by design) |
+| 11 | GitHub Actions | `ci_test` (workflow structure, pins, timeouts); the owner's manual check of the Actions page | structure verified offline; the owner reports having checked the runs (job results not supplied) |
+| 12 | Dashboard functionality | `dashboard_test`, `forecast_page_test`, `monitor_page_test`, `hosting_test`; browser captures of all three pages, live and replay, desktop and phone | passed; screenshots in `docs/screenshots/` |
+| 13 | Failure scenarios and recovery | `hosting_test` (missing key, refused key, slow read, failed model load); Day 28 checks with no key and a fake key; `process_test` (non-retried errors); `fill_gaps_test` (overlap protection) | passed |
+
+Model evaluation re-check (read only): the 8 saved champions were re-scored on the validation period of the cached data and reproduced the recorded RMSE to within about 1% (`docs/final_submission_audit.md`, section 3).
+
+Bug-fix documentation: no new defects were fixed today. The two cosmetic dashboard issues above are recorded, not fixed.
+
+Files created: `docs/final_submission_audit.md` (end-to-end test report and final verification checklist).
+
+Remaining tasks: none for Day 29 within the available scope. End-to-end ingestion and live agent writes need the Hopsworks fix.
+
+### Day 30: Final project documentation and demonstration (2026-12-20)
+
+Status: **Completed** for the repository deliverables. The written university project report is the owner's own submission document; it can draw on the README and the audit.
+
+Objectives (roadmap section 2) and where they are met:
+- Complete project documentation: `README.md`, rewritten from 2 lines into a full project README.
+- System architecture: a Mermaid system architecture diagram in the README, checked against the code (sources → pipeline → Hopsworks → training/registry → inference layer → LangGraph agents → dashboard).
+- Data pipeline: README section "Data pipeline"; details in `CLAUDE.md`.
+- Model development and evaluation: README section "Models and evaluation". It keeps the registry evaluation (3,496 validation rows) and the five-family comparison (1,166 shared origins) apart, and explains why Random Forest is the UV champion although SARIMAX scored best in the comparison (Day 10 rule: only Ridge and Random Forest are registered).
+- Hopsworks Feature Store and Model Registry: README architecture and pipeline sections.
+- LangGraph agent orchestration: README "Multi-agent system" and an end-to-end workflow diagram (hourly stages and graph routing, matching `src/workflow/hourly.py` and `src/agents/graph.py`).
+- Monitoring and retraining: README agent table; `docs/drift_monitoring.md`, `docs/retraining.md`.
+- Deployment: README "Deployment" with the hosted URL; `docs/deployment.md`.
+- Limitations and future improvements: README sections, including an honest account of the Hopsworks write failure.
+- Demonstration steps: README "Demonstration checklist", with commands verified today.
+
+Other deliverables:
+- dashboard screenshots: `docs/screenshots/`, 8 genuine captures;
+- references, dataset citations and acknowledgements in the README, including Open-Meteo under CC BY 4.0 and CAMS;
+- final audit `docs/final_submission_audit.md`;
+- a clean repository: no secrets, data, models or logs tracked.
+
+Files created: `docs/screenshots/01_overview_live_desktop.png` … `08_forecast_replay_desktop.png`, `docs/final_submission_audit.md`.
+Files modified: `README.md`, `CLAUDE.md` (status), `docs/progress.md`.
+
+Remaining tasks:
+- External: Hopsworks write fix, then resume collection (with approval).
+- Owner: the written university report, and making the app public or inviting the examiners as viewers.
 
 ---
 
