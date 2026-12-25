@@ -6,6 +6,8 @@ AgentWeather collects hourly weather and air-quality observations from three pub
 
 It was built as a 30-day Data Science Shine Internship project.
 
+> 📄 **Project report:** [docs/report.md](docs/report.md) is the formal project report. It covers the data sources, preprocessing, models and evaluation, agents, drift monitoring, automation, dashboard, testing, issues and fixes, and limitations.
+
 **Live dashboard:** <https://agentweather-yvse6i9hmynqopewomxv6j.streamlit.app/> (Streamlit Community Cloud; access is by the owner's invitation)
 
 > **Current status (December 2026).** The full system is implemented and tested. Since 13 December 2026, however, **new data can no longer be saved**: an internal error in the Hopsworks platform's Hudi storage layer rejects inserts (see [Known limitations](#known-limitations)). The deployed dashboard therefore shows the last stored observations, from 13 December 2026, and deliberately **hides the forecast**, because forecasting from week-old inputs would be misleading. Automated hourly collection is switched off until Hopsworks resolves the issue. The forecasting code itself works: replay mode and the offline tests produce complete 24-hour forecasts from the registered models.
@@ -67,7 +69,7 @@ Eight outputs for Lahore, each 24 hours ahead:
   - **Drift Agent:** data drift and model drift.
 - **Controlled retraining.** Eligibility checks, candidate training in an isolated folder, comparison with the champions and an audit log. Disabled by default.
 - **Automation.** An hourly GitHub Actions workflow (inactive until enabled) and a separate CI workflow for every push.
-- **Streamlit dashboard.** Overview, Forecast and Monitoring pages, with live, replay and demo modes, deployed on Streamlit Community Cloud.
+- **Streamlit dashboard.** Overview, Forecast and Monitoring pages, with live, replay and demo modes, deployed on Streamlit Community Cloud. Added locally on 25 December 2026 and **not yet deployed**: a Past forecasts page (a retrospective historical forecast reconstruction from the Forecast Ledger), a Data analysis page (the 16 EDA figures) and the saved LIME explanation next to SHAP.
 
 ---
 
@@ -268,10 +270,18 @@ The LLM is Groq's `openai/gpt-oss-20b`. Calls retry on timeouts and server error
 
 ## Dashboard
 
-A read-only Streamlit app (`dashboard/`, details in [docs/dashboard.md](docs/dashboard.md)) with three pages:
+A read-only Streamlit app (`dashboard/`, details in [docs/dashboard.md](docs/dashboard.md)). The deployed version has three pages:
 - **Overview:** current or last known conditions, data freshness and coverage, and hourly charts for all eight outputs.
 - **Forecast:** one output in detail: the timeline, a comparison with the day before, AQI and UV categories with health advice, and the facts of the model behind the forecast.
 - **Monitoring:** agent runs and their steps, alerts and reports, drift checks, models (stored errors and SHAP), retraining and the hourly pipeline.
+
+Added on 25 December 2026, tested locally and **not yet deployed to the hosted app** (details: [docs/report.md](docs/report.md), Section 17.3):
+- **Past forecasts:** the forecast rows stored in the Forecast Ledger, read from Hopsworks (read only; without a working Hopsworks read the page shows no records). Each run shows three different times: the input data hours, when it was computed and saved, and the target hours.
+  - The main run, `bootstrap-202612060533`, is a **retrospective historical forecast reconstruction**, not an operational forecast. Its input data hours are 3 Dec 2026 08:00 to 4 Dec 2026 06:00 UTC, but it was computed on 6 Dec 2026 05:35 UTC, about 48 hours after its newest input hour, with the saved Ridge and Random Forest v1 models. It covers 23 of the 24 target hours; the target hour 4 Dec 2026 07:00 UTC is missing and stays missing.
+  - These results demonstrate reproducible historical model inference (recomputing them with the saved models gives the same values), not live forecast availability or real-time operational forecasting.
+  - The second run (6 Dec 2026 05:00 UTC input) has one hour, and all its values are labelled fallbacks ("same as the day before").
+- **Data analysis:** the 16 EDA figures with captions. The analysis covers six months (4,336 rows, 6 June to 3 December 2026) and was not re-run on the two-year history; the page says so.
+- **Monitoring, models:** next to SHAP, the single saved LIME explanation for one forecast (input data hour 4 Dec 2026 06:00 UTC, target 5 Dec 2026 06:00 UTC). It is read from `docs/explain/lime_latest.csv`; the dashboard does not generate LIME explanations live, and the hosted app needs neither `lime` nor `shap`.
 
 It has three data modes:
 
@@ -281,11 +291,11 @@ It has three data modes:
 | **Saved data (replay)** | local feature cache, viewed at a chosen past hour | local only |
 | **Demo data** | invented numbers, always labelled as such | hosted and local |
 
-The dashboard never presents demo, replayed, old or imputed values as current observations. It names the reason when live data is unavailable, and it hides forecasts from stale data.
+The dashboard never presents demo, replayed, old or imputed values as current observations. It names the reason when live data is unavailable, and it hides forecasts from stale data (inputs more than 3 hours old). The Past forecasts page does not change this: it shows stored historical rows, clearly labelled, never a current forecast.
 
 ### Screenshots
 
-All screenshots are genuine captures of the dashboard at commit `a04ba52`, taken on 20 December 2026:
+All screenshots are genuine captures of the dashboard at commit `a04ba52`, taken on 20 December 2026. They predate the Past forecasts and Data analysis pages and the LIME section:
 - **Live mode:** the deployed configuration (the dashboard packages only; no local data, logs or models), reading Hopsworks.
 - **Replay mode:** a local run.
 
@@ -467,12 +477,15 @@ Step-by-step guide, data availability per mode and troubleshooting: [docs/deploy
 **Why the live forecast is hidden.**
 - The newest stored observation is from 13 December 2026. The system forecasts only from data under 3 hours old, so the dashboard and the agents decline to forecast.
 - This is the intended safeguard, not a missing feature: the same code produces complete forecasts in replay mode, and the registered models beat the naive baseline on validation data.
-- Before the failure, forecasts, alerts, reports and drift checks were produced and stored live (3–13 December 2026).
+- Before the failure, live runs produced forecasts, alerts, reports and drift checks (3–13 December 2026). The Forecast Ledger, however, holds only two runs, both saved on 6 December: the retrospective bootstrap reconstruction and one live-time run with one hour of fallback values (see [Dashboard](#dashboard)).
 
 **Other limitations:**
 - AQI comes from two sources that measure differently: AQICN station readings for live hours, and CAMS model estimates for the backfill and recovered hours. The dashboard labels the source and never compares the two directly, and AQI data drift only raises an alert.
 - Gains over the naive baseline are modest for slowly changing outputs.
 - The exploratory analysis covers June to December 2026, not the full two-year history used for training.
+- No complete live 24-hour forecast is available: the live forecast stays hidden while observations are stale. The only stored 24-hour forecast set is the retrospective bootstrap reconstruction (23 of 24 hours), and the only live-time run has one hour of fallback values.
+- LIME is one saved explanation for one historical forecast, and SHAP is a saved global summary; neither is computed for the hour on screen.
+- The Past forecasts, Data analysis and LIME additions are not yet deployed to the hosted app.
 - The live retraining and registration path is implemented and tested offline but has never run against production. It is disabled by design.
 - The hosted app is shared by invitation, and Streamlit Community Cloud apps sleep when unused, so the first visit can be slow.
 
@@ -493,6 +506,7 @@ Step-by-step guide, data availability per mode and troubleshooting: [docs/deploy
 
 | Document | Content |
 |---|---|
+| [docs/report.md](docs/report.md) | **formal project report** |
 | [docs/progress.md](docs/progress.md) | master roadmap (30 days) and daily log with test results |
 | [docs/final_submission_audit.md](docs/final_submission_audit.md) | final audit: feature status, evidence, limitations, verdict |
 | [CLAUDE.md](CLAUDE.md) | architecture notes, commands and working rules |

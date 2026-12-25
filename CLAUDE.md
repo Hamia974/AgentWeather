@@ -24,7 +24,8 @@ Built so far (Days 2–30):
 - the reusable inference layer `src/forecast/inference.py` (Day 24);
 - the Streamlit dashboard in `dashboard/`: the Overview page (Day 25), the Forecast page (Day 26) and the Monitoring page (Day 27);
 - the deployment setup for Streamlit Community Cloud (Day 28): `dashboard/requirements.txt`, the secrets bridge `dashboard/hosting.py`, `.streamlit/secrets.toml.example`, `docs/deployment.md`. Deployed by the owner at https://agentweather-yvse6i9hmynqopewomxv6j.streamlit.app/ (shared by invitation; verified by the owner on 2026-12-20);
-- system testing (Day 29) and the final documentation (Day 30): `README.md` (architecture and workflow diagrams, results, references), `docs/screenshots/`, `docs/final_submission_audit.md`.
+- system testing (Day 29) and the final documentation (Day 30): `README.md` (architecture and workflow diagrams, results, references), `docs/screenshots/`, `docs/final_submission_audit.md`;
+- after Day 30 (2026-12-25, local only, **not deployed**): the formal report `docs/report.md`, and three dashboard additions: the Past forecasts page (`dashboard/past_page.py`, `history.py`), the Data analysis page (`dashboard/eda_page.py`, `eda.py`) and the saved LIME explanation on the Monitoring page (`monitor.py`, `monitor_page.py`).
 
 **Hopsworks writes are blocked (since 2026-12-13).** The `raw_observations` v2 materialization job fails inside Hudi's `column_stats` metadata ("Index 9 out of bounds for length 7"). Hopsworks support has been contacted. Until they confirm a fix, do not run `collect`, `live`, `run_pipeline` or `fill_gaps --apply`, and do not set `AGENTWEATHER_MODE`. Reads work. Details: `docs/progress.md`, Day 22 follow-up.
 
@@ -138,7 +139,7 @@ Explainability: `python -m src.explain.explain --offline`
 - `src.agents.alert_test`, `src.agents.report_test`, `src.agents.drift_test`, `src.agents.graph_test`
 - `src.workflow.hourly_test`, `src.workflow.process_test`
 - `src.ci.ci_test`
-- `dashboard.dashboard_test`, `dashboard.forecast_page_test`, `dashboard.monitor_page_test`, `dashboard.hosting_test`
+- `dashboard.dashboard_test`, `dashboard.forecast_page_test`, `dashboard.monitor_page_test`, `dashboard.hosting_test`, `dashboard.past_page_test`, `dashboard.eda_page_test`, `dashboard.lime_view_test`, `src.explain.lime_record_test`
 
 CI (`.github/workflows/ci.yml`, details: `docs/ci_cd.md`) runs on every push and pull request: compile, `ruff check src dashboard` (rules E9 and F, `ruff.toml`), a clean install and all offline tests, plus clean installs of `requirements-hourly.txt` and `dashboard/requirements.txt` with their tests. It gets no secrets and never contacts Hopsworks; keep it separate from the hourly workflow.
 
@@ -201,7 +202,7 @@ CI (`.github/workflows/ci.yml`, details: `docs/ci_cd.md`) runs on every push and
 
 ## Dashboard
 
-`dashboard/` (Days 25–27): `app.py` (frame, sidebar, caching, page choice) → `data.build_view(mode)` → `View` → `overview.render`, `forecast_page.render(view, colors)` or `monitor_page.render(view, colors, records)`.
+`dashboard/` (Days 25–27, plus the 2026-12-25 additions): `app.py` (frame, sidebar, caching, page choice) → `data.build_view(mode)` → `View` → `overview.render`, `forecast_page.render(view, colors)` or `monitor_page.render(view, colors, records)`.
 - Forecasts come only from `InferenceEngine.predict`. Do not add forecasting, model loading or writes to the dashboard (its test checks this).
 - Keep `data.py`, `explore.py`, `records.py`, `monitor.py`, `formatting.py`, `charts.py` and `components.py` free of Streamlit, so they can be tested. Page calculations belong in `explore.py` or `monitor.py`.
 - Monitoring (Day 27): records come from `records.for_view(view)` (local `logs/`, plus the Hopsworks agent tables in live mode through `read_fg_if_exists` only, or invented demo records), filtered to `view.now`. Show only what was recorded; a missing value is "Not recorded". Never show `insufficient_data` as no drift (`monitor.drift_outcome`, `drift_verdict`), and keep a retraining request, a run, training and registration apart (`retrain_ladder`). The dashboard test forbids agent writers (`write_fg`, `save_*`, `run_graph`, `call_llm`, ...).
@@ -211,6 +212,11 @@ CI (`.github/workflows/ci.yml`, details: `docs/ci_cd.md`) runs on every push and
 - Never present demo, replayed, old or imputed values as current observations. `View.source` is what is really shown; `View.mode` is what the visitor chose.
 - Live reads go through `data.with_deadline` (120 s): a Hopsworks login can hang for many minutes without a network.
 - A new page is a module with `render(view, colors)` plus one line in `PAGES` (`app.py`).
+- Pages since 2026-12-25: Overview, Forecast, Past forecasts, Data analysis, Monitoring. `history.py` and `eda.py` stay free of Streamlit like the other helpers.
+- Past forecasts (`past_page.py`, `history.py`): reads `forecast_ledger` through `read_fg_if_exists` only (under `with_deadline`; no key or a failed read shows `describe_failure`, never records). `check_ledger` rejects bad times, horizons other than 24 h, unknown metrics, non-finite or out-of-range values and repeats. Always show three times: input data hour (origin), computed and saved (`created_at`), target hour. A run saved more than 3 h after its newest origin is a **"Retrospective historical forecast reconstruction"**, never an operational forecast. The bootstrap run (`bootstrap-202612060533`) covers 23 of 24 hours; the missing hour stays missing (never fill it). This page never replaces or relaxes the 3-hour freshness rule for the live forecast.
+- Data analysis (`eda_page.py`, `eda.py`): shows the 16 committed figures in `docs/eda/` and `docs/eda_summary.md`, and states that the analysis covers six months (4,336 rows) and was not re-run on the two-year history.
+- LIME (`monitor.lime_reasons`): reads the saved `docs/explain/lime_latest.csv` (one forecast, input hour 2026-12-04 06:00 UTC) and checks it; the dashboard never imports `lime` or `shap` and never computes explanations.
+- `dashboard/test_doubles.py` holds invented values for tests only (run ids contain `TEST-ONLY`); `dashboard_test` checks that no non-test dashboard module imports it.
 - Hosting (Day 28): `app.py` calls `hosting.apply_secrets(st.secrets)` before importing anything that reads settings. It copies only `HOPSWORKS_API_KEY`, `HOPSWORKS_PROJECT` and `AGENTWEATHER_DASHBOARD_MODE`, and never overwrites a value already set (a local `.env` wins). Keep `hosting.py` free of Streamlit.
 - A deployment has no `data/`, `logs/` or `models/` (git-ignored, never committed). Replay is offered only when the saved file exists (`data.available_modes`); live uses the Model Registry; Monitoring says there is no logs folder. A failed Hopsworks read shows only `data.describe_failure(error)` (key refused / no answer in time / not reachable), never the error text.
 - Keep `dashboard/requirements.txt` to what the dashboard imports, pinned to `constraints.txt` (`ci_test` checks it; the CI job "Clean install of the dashboard requirements" installs it).

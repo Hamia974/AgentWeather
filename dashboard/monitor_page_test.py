@@ -337,10 +337,12 @@ try:
         assert all(t in text for t in ("Active alerts", "Language model", "Latest saved drift check", "Models in use",
                                        "From a request to a new model", "Latest hourly run", "Collect new data failed"))
         has_scores = Path("models/registry_upload").exists()                  # a fresh clone has no model files
-        assert "Example report" in text and len(app.get("vega_lite_chart")) == 1 + has_scores + 1     # + data drift scores
+        # SHAP + improvement (when the model files exist) + data drift scores + LIME (one chart for AQI)
+        assert "Example report" in text and len(app.get("vega_lite_chart")) == 1 + has_scores + 1 + 1
         assert has_scores or "do not record their tested errors" in text
+        assert "Why one past forecast came out as it did (LIME)" in text and "Historical, not current" in text
         quiet(app.button_group(key="explain_metric").set_value("wind_dir").run)
-        assert not app.exception
+        assert not app.exception and len(app.get("vega_lite_chart")) == 1 + has_scores + 1 + 2   # two wind parts
         app, text = page("live", empty_logs)                                   # no key: no Hopsworks, falls back
         assert "Invented example records" in text or "no logs folder" in text
         app, text = page("replay", empty_logs)

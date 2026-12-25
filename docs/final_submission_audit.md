@@ -3,6 +3,10 @@
 Audit date: 2026-12-20, first version at `a04ba52`. **Revised the same day** after the owner's corrections: the dashboard was deployed and checked, and GitHub CI was checked manually. The documentation gaps found by the first version have been closed (README, diagrams, screenshots, references). The revisions are marked "Revised".
 Method: the code, tests, saved model files, workflows and documents were read and checked directly. The progress log was used only as a record of past live runs, and every such claim below says so. Nothing was written to Hopsworks, the Model Registry or GitHub. No collection, training, retraining or registration was run.
 
+> **Correction and update (2026-12-25).** Two dated notes; the original text below is kept unchanged.
+> - **Ledger dates (correction).** Row 9 and section 5 say ledger forecasts were "written on 3–6 Dec". A read-only export of `forecast_ledger` (192 rows) shows that every row was saved on 6 Dec 2026. The 184 rows of `bootstrap-202612060533` have input data hours from 3 Dec 08:00 to 4 Dec 06:00 UTC but were computed on 6 Dec 05:35 UTC, about 48 hours later: they are a retrospective historical forecast reconstruction with the saved Ridge and Random Forest v1 models, not forecasts available at the time of their data. They cover 23 of 24 target hours (4 Dec 07:00 UTC is missing). The only run computed when its data was new (`202612060543`, input 6 Dec 05:00 UTC) has 8 rows, one hour, all naive fallbacks.
+> - **Dashboard coverage (update).** Row 19 lists three pages. On 25 December 2026 three additions were built and tested locally, and they are **not yet deployed**: a Past forecasts page (the ledger runs above, labelled as a retrospective reconstruction, with input, computation and target times; it needs a working Hopsworks read), a Data analysis page (the 16 EDA figures, with the six-month limitation), and the single saved LIME explanation next to SHAP on the Monitoring page. The live forecast stays hidden while observations are more than 3 hours old. Test results: `docs/report.md`, Section 19.3, and `docs/progress.md`, entry of 2026-12-25.
+
 ---
 
 ## 1. Overall completion assessment

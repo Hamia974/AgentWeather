@@ -10,6 +10,7 @@ Rules:
 import re
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 from dashboard import formatting as fmt
@@ -611,6 +612,138 @@ def explanation_note(view, metric, folder=EXPLAIN_DIR):
     elif current.get("version") is None:
         text += " The version of the model in use is not known here, so check that they match."
     return text
+
+
+# ---------- LIME: why one saved forecast came out as it did (docs/explain/lime_latest.csv) ----------
+# Made once by src/explain/explain.py (Day 12) for the newest complete data hour at that time. The dashboard only reads
+# the saved result: making a new one needs the lime package and the full training data, which a deployment does not have.
+LIME_FILE = "lime_latest.csv"
+LIME_COLUMNS = ["metric", "estimator", "origin_time", "rule", "weight"]
+LIME_PARTS = {"wind_dir": ["wind_dir_sin", "wind_dir_cos"]}
+# What one unit of a LIME weight means for each explained output (models forecast the 24-hour change; the rain model
+# gives the chance of rain itself, so its weights are in probability).
+LIME_UNITS = {"aqi": ("US AQI points", 1), "temp": ("°C", 1), "humidity": ("percentage points of humidity", 1),
+              "precip": ("mm/h", 1), "rain_prob": ("percentage points of chance of rain", 100),
+              "uv_index": ("UV index points", 1), "wind_speed": ("m/s", 1),
+              "wind_dir_sin": ("on the east–west part (which runs from −1 to 1)", 1),
+              "wind_dir_cos": ("on the north–south part (which runs from −1 to 1)", 1)}
+LIME_PART_TITLES = {"wind_dir_sin": "East–west part of the wind direction", "wind_dir_cos": "North–south part of the wind direction"}
+_NUMBER = r"-?\d+(?:\.\d+)?"
+_RULES = [  # LIME's rule formats -> words
+    (re.compile(rf"^({_NUMBER}) < (\w+) <= ({_NUMBER})$"), lambda m: (m[2], f"between {m[1]} and {m[3]}")),
+    (re.compile(rf"^(\w+) <= ({_NUMBER})$"), lambda m: (m[1], f"at most {m[2]}")),
+    (re.compile(rf"^(\w+) < ({_NUMBER})$"), lambda m: (m[1], f"below {m[2]}")),
+    (re.compile(rf"^(\w+) > ({_NUMBER})$"), lambda m: (m[1], f"above {m[2]}")),
+    (re.compile(rf"^(\w+) >= ({_NUMBER})$"), lambda m: (m[1], f"at least {m[2]}")),
+    (re.compile(r"^(\w+)=(\d)$"), lambda m: (m[1], "yes" if m[2] == "1" else "no")),
+]
+
+
+def parse_rule(rule):
+    """'aqi_roll_3h > 178.00' -> ('aqi_roll_3h', 'above 178.00'); None for a format LIME does not write."""
+    for pattern, words in _RULES:
+        found = pattern.match(str(rule).strip())
+        if found:
+            return words(found)
+    return None
+
+
+def rule_text(rule):
+    """The rule in words: 'Air quality index, average of the last 3 h: above 178.00'."""
+    parsed = parse_rule(rule)
+    if parsed is None:
+        return str(rule)
+    feature, condition = parsed
+    return f"{feature_label(feature)}: {condition}"
+
+
+def lime_reasons(metric, folder=EXPLAIN_DIR, known=None):
+    """(rows, problems). rows: estimator, rule, weight, feature, label, text, one row per saved LIME condition of `metric`
+    that passes every check; problems: what was left out and why, in words. Nothing is changed or re-weighted.
+    Checks: the file and its columns exist, the part belongs to the metric, one data hour, a finite weight, and a rule
+    that names one of the model's input features."""
+    from src.training.data import feature_columns
+
+    empty = pd.DataFrame(columns=["estimator", "rule", "weight", "feature", "label", "text"])
+    path = Path(folder) / LIME_FILE
+    if not path.exists():
+        return empty, [f"No LIME file was found ({path.as_posix()})."]
+    try:
+        table = pd.read_csv(path)
+    except Exception as error:
+        return empty, [f"The LIME file cannot be read ({type(error).__name__})."]
+    missing = [c for c in LIME_COLUMNS if c not in table.columns]
+    if missing:
+        return empty, ["The LIME file is missing the columns " + ", ".join(missing) + "."]
+    table = table[table["metric"] == metric].copy()
+    if not len(table):
+        return empty, [f"The LIME file has no explanation for {fmt.METRICS.get(metric, (metric,))[0].lower()}."]
+    known = set(feature_columns()) if known is None else set(known)
+    problems = []
+    parts = LIME_PARTS.get(metric, [metric])
+    wrong_part = ~table["estimator"].isin(parts)
+    if wrong_part.any():
+        problems.append(f"{int(wrong_part.sum())} rows belong to another model part and are not shown.")
+    if table["origin_time"].nunique() > 1:
+        return empty, ["The LIME file mixes explanations of different hours for this output, so none is shown."]
+    table["weight"] = pd.to_numeric(table["weight"], errors="coerce")
+    bad_weight = ~np.isfinite(table["weight"].to_numpy(float, na_value=np.nan))
+    if bad_weight.any():
+        problems.append(f"{int(bad_weight.sum())} rows have no valid weight and are not shown.")
+    parsed = table["rule"].map(parse_rule)
+    table["feature"] = parsed.map(lambda p: p[0] if p else None)
+    unknown = table["feature"].isna() | ~table["feature"].isin(known)
+    if (unknown & ~wrong_part & ~bad_weight).any():
+        problems.append(f"{int((unknown & ~wrong_part & ~bad_weight).sum())} rows name an input the model does not "
+                        "use and are not shown.")
+    table = table[~wrong_part & ~bad_weight & ~unknown]
+    table["label"] = [feature_label(f) for f in table["feature"]]
+    table["text"] = [rule_text(r) for r in table["rule"]]
+    return table[["estimator", "rule", "weight", "feature", "label", "text"]].reset_index(drop=True), problems
+
+
+def lime_origin(folder=EXPLAIN_DIR):
+    """The data hour (UTC) the saved LIME explanations describe, or None when the file is missing or mixes hours."""
+    path = Path(folder) / LIME_FILE
+    if not path.exists():
+        return None
+    try:
+        times = pd.to_datetime(pd.read_csv(path, usecols=["origin_time"])["origin_time"], utc=True, errors="coerce")
+    except Exception:
+        return None
+    times = times.dropna().unique()
+    return pd.Timestamp(times[0]) if len(times) == 1 else None
+
+
+def lime_effect(estimator, weight):
+    """'pushed the forecast up by 62.2 US AQI points' (weights rounded for reading; the table keeps them exact)."""
+    unit, scale = LIME_UNITS.get(estimator, ("", 1))
+    size = abs(float(weight)) * scale
+    digits = 3 if size < 0.1 else 2 if size < 10 else 1
+    direction = "up" if weight > 0 else "down"
+    return f"pushed the forecast {direction} by {size:.{digits}f} {unit}".strip()
+
+
+def lime_chart_rows(rows, estimator):
+    """For charts.effect_chart: label, value (in the unit of LIME_UNITS), text."""
+    unit, scale = LIME_UNITS.get(estimator, ("", 1))
+    part = rows[rows["estimator"] == estimator]
+    values = part["weight"].astype(float) * scale
+    return pd.DataFrame({"label": part["text"].to_numpy(), "value": values.to_numpy(),
+                         "text": [f"{v:+.{3 if abs(v) < 0.1 else 2 if abs(v) < 10 else 1}f}" for v in values]})
+
+
+def lime_context(view, metric, folder=EXPLAIN_DIR):
+    """The facts an examiner needs next to a LIME chart: method, model, which forecast, and the target."""
+    origin = lime_origin(folder)
+    made_for = explained_versions(folder).get(metric)
+    model = (f"{made_for[0].replace('_', ' ').capitalize()}, version {made_for[1]}" if made_for else
+             "Not recorded which model version")
+    target = origin + pd.Timedelta(hours=24) if origin is not None else None
+    explains = ("the chance of rain at the target hour" if metric == "rain_prob" else
+                "the forecast change over 24 hours (forecast = value at the data hour + change)")
+    return {"model": model, "origin": origin, "target": target, "explains": explains,
+            "note": explanation_note(view, metric, folder)}
 
 
 # ---------- the hourly runner ----------

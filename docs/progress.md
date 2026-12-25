@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-20. Current position: **All 30 days are done. The dashboard is deployed (Day 28, verified by the owner on 2026-12-20), system testing (Day 29) and the final documentation (Day 30) are done. Hopsworks writes are still blocked by an external Hudi issue, so no new data has been collected since 13 December 2026.**
+Last updated: 2026-12-25 (formal report and three dashboard additions, local only and not deployed; see the entry "After Day 30"). Current position: **All 30 days are done. The dashboard is deployed (Day 28, verified by the owner on 2026-12-20), system testing (Day 29) and the final documentation (Day 30) are done. Hopsworks writes are still blocked by an external Hudi issue, so no new data has been collected since 13 December 2026.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -1546,6 +1546,68 @@ Files modified: `README.md`, `CLAUDE.md` (status), `docs/progress.md`.
 Remaining tasks:
 - External: Hopsworks write fix, then resume collection (with approval).
 - Owner: the written university report, and making the app public or inviting the examiners as viewers.
+
+### After Day 30: Report and dashboard additions (2026-12-25)
+
+Status: **Completed locally, not deployed and not committed.** This is extra work after the 30-day roadmap, done at the owner's request. No Hopsworks writes, no model or registry changes, no retraining, no workflow, secret or deployment changes.
+
+Objectives:
+- Write the formal project report (`docs/report.md`) and link it from the README.
+- Add three dashboard improvements: historical forecasts from the Forecast Ledger, an EDA page, and LIME next to SHAP.
+- Correct the wording about historical forecasts, update the documentation, and check the test fixtures and the hosted configuration.
+
+Implementation details:
+- **Past forecasts page** (`dashboard/past_page.py`, `dashboard/history.py`).
+  - It reads `forecast_ledger` v1 through `read_fg_if_exists` only, under the 120 s deadline. Without a key or a working Hopsworks read it shows a failure category, never records.
+  - `check_ledger` rejects bad times, horizons other than 24 h, unknown metrics, non-finite or out-of-range values and repeats.
+  - Every run shows three times: input data hours (origins), computed and saved (`created_at`), and target hours.
+  - A run saved more than 3 h after its newest origin is labelled **"Retrospective historical forecast reconstruction"**.
+- **What the ledger holds** (read-only export, 192 rows):
+  - `bootstrap-202612060533`, 184 rows: input data hours 2026-12-03 08:00 to 2026-12-04 06:00 UTC (23 origins), computed on 2026-12-06 05:35 UTC, 48 h after the newest input hour, with the saved Ridge and Random Forest v1 models. It covers 23 of 24 target hours. The target hour 2026-12-04 07:00 UTC is missing, because origin 2026-12-03 07:00 is absent; it stays missing.
+  - Recomputing the 184 values with the snapshot v1 models reproduced them (largest difference 5.7e-14). This shows reproducible historical model inference, not live forecast availability or real-time operational forecasting.
+  - `202612060543`, 8 rows: input hour 2026-12-06 05:00 UTC, computed 05:44 UTC. One hour, all naive fallbacks.
+- **Data analysis page** (`dashboard/eda_page.py`, `dashboard/eda.py`): the 16 committed figures in `docs/eda/` with captions, the summary statistics and the findings. It states that the analysis covers six months (4,336 rows, 2026-06-06 to 2026-12-03) and was not re-run on the two-year history.
+- **LIME on the Monitoring page** (`monitor.py`, `monitor_page.py`, `charts.effect_chart`).
+  - It shows the single saved explanation in `docs/explain/lime_latest.csv`: input data hour 2026-12-04 06:00 UTC, target 2026-12-05 06:00 UTC, the same models (version 1). Re-running LIME on that data reproduced every rule and weight exactly.
+  - The dashboard does not generate LIME live and imports neither `lime` nor `shap`. SHAP is still shown.
+- The live forecast stays hidden while observations are more than 3 hours old; the freshness rule was not changed.
+- Test fixtures: the invented ledger rows in `dashboard/test_doubles.py` now carry run ids containing `TEST-ONLY`. A new `dashboard_test` check fails if any non-test dashboard module imports `test_doubles`.
+
+Files created:
+- `docs/report.md`
+- `dashboard/history.py`, `dashboard/past_page.py`, `dashboard/past_page_test.py`
+- `dashboard/eda.py`, `dashboard/eda_page.py`, `dashboard/eda_page_test.py`
+- `dashboard/lime_view_test.py`, `src/explain/lime_record_test.py`
+
+Files modified:
+- `dashboard/app.py`, `charts.py`, `components.py`, `monitor.py`, `monitor_page.py`, `theme.py`, `test_doubles.py`, `dashboard_test.py`, `monitor_page_test.py`
+- `README.md`, `CLAUDE.md`, `docs/final_submission_audit.md` (a dated correction and update note), `docs/progress.md`
+
+Commands executed:
+- `python -m src.ci.run_tests --jobs 3`
+- `python -m src.ci.run_tests --only dashboard --jobs 2`, in a dashboard-only install (`dashboard/requirements.txt` with `constraints.txt`)
+- `python -m ruff check src dashboard` (ruff 0.17.7)
+- the same suites in a fresh copy of the repository (tracked and new files only; no `data/`, `models/`, `logs/` or `.env`)
+- read-only Hopsworks reads of `forecast_ledger` for the checks above
+
+Test results (actual output):
+- Full suite: **28 passed, 0 failed, 28 modules**. `src.explain.lime_record_test` ran the reproduction ("LIME reproduced exactly for the data hour 2026-12-04 06:00:00+00:00"), not the skip path.
+- Dashboard-only install: **7 passed, 0 failed, 7 modules**. `lime` and `shap` are not installed, `pip check` found no broken requirements, and `dashboard/requirements.txt` lists neither.
+- Fresh copy, dashboard-only install: **7 passed, 0 failed, 7 modules**.
+- Fresh copy, full suite: **28 passed, 0 failed, 28 modules**. Without `data/` and `models/`, `lime_record_test` checked the file's shape and skipped the reproduction ("[skip] reproduction: needs the lime package, data/features_cache.csv and models/registry_upload/"), as designed.
+- Ruff: **All checks passed.**
+- GitHub CI was not run: nothing was pushed.
+
+Issues encountered and fixes applied (for the report):
+- The first page wording presented the bootstrap run as a forecast "from" 3–4 Dec. It was computed 48 h later, so the wording now separates the input data hour, the computation time and the target hour, and calls the run a retrospective reconstruction.
+- The Day 29 audit said ledger rows were written on 3–6 Dec. All rows were saved on 6 Dec; this is corrected in a dated note in `docs/final_submission_audit.md`.
+- Development fixes: `DataFrame.insert` tripped the dashboard's writer-name check, so `pd.concat` is used; page tests strip HTML tags before text checks; a pandas FutureWarning in `lime_view_test` was fixed by casting to object; headless Chrome needed an absolute profile folder for the layout captures.
+
+Remaining tasks:
+- Owner approval to commit and push, then to redeploy. The hosted app does not have these pages until then.
+- The two cosmetic dashboard issues from Day 29 are still open.
+- The screenshots in `docs/screenshots/` predate these additions.
+- Hopsworks writes are still blocked.
 
 ---
 

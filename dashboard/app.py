@@ -25,11 +25,13 @@ apply_secrets(st.secrets)
 import pandas as pd  # noqa: E402
 
 from dashboard import components as ui  # noqa: E402
-from dashboard import data, forecast_page, monitor_page, overview, records, theme  # noqa: E402
+from dashboard import data, eda_page, forecast_page, history, monitor_page, overview, past_page, records, theme  # noqa: E402
 from dashboard.formatting import local  # noqa: E402
 from src.agents.alert_rules import LOCAL_TZ  # noqa: E402
 
 PAGES = {"Overview": overview.render, "Forecast": forecast_page.render,
+         "Past forecasts": lambda view, colors: past_page.render(view, colors, ledger_records),
+         "Data analysis": eda_page.render,
          "Monitoring": lambda view, colors: monitor_page.render(view, colors, view_records(view))}
 
 
@@ -56,6 +58,12 @@ def saved_features():
 @st.cache_resource(show_spinner="Loading the models...")
 def saved_engine():
     return data.saved_engine()
+
+
+# The saved forecasts change only when the forecast job writes (stopped since 13 Dec 2026): an hour is fresh enough.
+@st.cache_data(ttl="1h", show_spinner="Reading the saved forecasts from Hopsworks (read only)...")
+def ledger_records():
+    return history.read_ledger()
 
 
 @st.cache_data(ttl="15m", show_spinner="Reading the agent records from Hopsworks...")
@@ -110,6 +118,7 @@ def sidebar():
             live_features.clear()
             live_engine.clear()
             live_records.clear()
+            ledger_records.clear()
     return mode, moment
 
 

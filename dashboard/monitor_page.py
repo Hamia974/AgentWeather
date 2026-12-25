@@ -234,14 +234,53 @@ def _models(view, records, colors):
     top = monitor.shap_top(metric)
     if not len(top):
         st.caption("No explanation file was found (docs/explain/shap_importance.csv).")
+    else:
+        with st.container(border=True, key="card_shap"):
+            st.altair_chart(charts.bar_chart(top.rename(columns={"share": "value"}), colors,
+                                             description=f"Share of the total effect per input, {fmt.METRICS[metric][0]}"),
+                            width="stretch", theme=None, key="shap")
+        st.caption(f"{monitor.explanation_note(view, metric)} The models forecast the change over 24 hours, so a large share "
+                   "means the input moves that change a lot. It says what the model uses, not what causes the weather."
+                   + (" Wind direction is forecast in two parts; their effects are added." if metric == "wind_dir" else ""))
+    _lime(view, metric, colors)
+
+
+def _lime(view, metric, colors):
+    """LIME: the reasons behind one saved forecast, read from docs/explain/lime_latest.csv. Nothing is computed here."""
+    st.html(ui.section("Why one past forecast came out as it did (LIME)",
+                       "A saved explanation of one historical forecast, not of the forecast now"))
+    rows, problems = monitor.lime_reasons(metric)
+    if not len(rows):
+        st.caption(" ".join(problems) or "No LIME explanation is available for this output.")
         return
-    with st.container(border=True, key="card_shap"):
-        st.altair_chart(charts.bar_chart(top.rename(columns={"share": "value"}), colors,
-                                         description=f"Share of the total effect per input, {fmt.METRICS[metric][0]}"),
-                        width="stretch", theme=None, key="shap")
-    st.caption(f"{monitor.explanation_note(view, metric)} The models forecast the change over 24 hours, so a large share "
-               "means the input moves that change a lot. It says what the model uses, not what causes the weather."
-               + (" Wind direction is forecast in two parts; their effects are added." if metric == "wind_dir" else ""))
+    c = monitor.lime_context(view, metric)
+    st.html('<div class="aw-strip">' + "".join([
+        ui.card("Method", "LIME", "", "A simple model fitted around one forecast, to see which conditions moved it"),
+        ui.card("Model", c["model"], "", c["note"]),
+        ui.card("Forecast made from data of", fmt.clock(c["origin"]), "", "Pakistan time. Historical, not current"),
+        ui.card("Forecast for", fmt.clock(c["target"]), "", f"LIME explains {c['explains']}"),
+    ]) + "</div>")
+    st.html(ui.effect_legend(colors))
+    for part in monitor.LIME_PARTS.get(metric, [metric]):
+        part_rows = monitor.lime_chart_rows(rows, part)
+        if not len(part_rows):
+            continue
+        with st.container(border=True, key=f"card_lime_{part}"):
+            unit = monitor.LIME_UNITS.get(part, ("", 1))[0]
+            st.html(ui.plain_chart_title(monitor.LIME_PART_TITLES.get(part, fmt.METRICS[metric][0]), f"Weights in {unit}"))
+            st.altair_chart(charts.effect_chart(part_rows, colors, description=f"LIME weights for {part}: positive pushed the "
+                                                "forecast up, negative pushed it down"),
+                            width="stretch", theme=None, key=f"lime_{part}")
+        strongest = rows[rows["estimator"] == part].head(3)
+        st.markdown("\n".join(f"- **{r.text}** {monitor.lime_effect(part, r.weight)}." for r in strongest.itertuples()))
+    st.caption("How to read it: each bar is a condition that was true at that hour. LIME tried many small changes to the "
+               "inputs and fitted a simple model to the answers; the weight is how much that condition moved this one "
+               "forecast. The weights are approximate, describe only this forecast, and need not add up to it. "
+               "The explanation was made once (Day 12) with the saved models and was checked to be reproducible; the "
+               "dashboard does not make new ones." + (" Wind direction is forecast in two parts, explained separately; "
+                                                       "their weights cannot be added." if metric == "wind_dir" else ""))
+    if problems:
+        st.caption(" ".join(problems))
 
 
 def _retraining(view, records, colors):

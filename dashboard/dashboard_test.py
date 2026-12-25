@@ -238,7 +238,7 @@ for path in Path("dashboard").glob("*.py"):
     tree = ast.parse(path.read_text(encoding="utf-8"))
     used |= {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)} | {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
     imported |= {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
-    if path.name not in ("app.py", "overview.py", "forecast_page.py", "monitor_page.py"):
+    if path.name not in ("app.py", "overview.py", "forecast_page.py", "monitor_page.py", "past_page.py", "eda_page.py"):
         assert "streamlit" not in {a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names}, path
 assert not used & {"insert_rows", "write_features", "write_raw", "write_ledger", "register", "fit", "joblib", "make_forecast",
                    "future_curve", "to_csv", "load_features_incremental", "load_features_any",
@@ -251,6 +251,13 @@ assert {m for m in imported if m and m.startswith(("src.agents", "src.training.r
 storage = [a.name for path in Path("dashboard").glob("*.py") for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
            if isinstance(n, ast.ImportFrom) and n.module == "src.agents.storage" for a in n.names]
 assert set(storage) <= {"read_fg_if_exists"}, storage                          # reads only; a missing table is not created
+# the invented test values (test_doubles.py) can never reach a page: only tests import them
+for path in Path("dashboard").glob("*.py"):
+    if not (path.name.endswith("_test.py") or path.name == "test_doubles.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        modules = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom)}
+        names = {a.name for n in ast.walk(tree) if isinstance(n, (ast.Import, ast.ImportFrom)) for a in n.names}
+        assert "dashboard.test_doubles" not in modules and "test_doubles" not in names, path
 print("[ok] separation")
 
 # 9. the real page, run by Streamlit's test tool. Without data/ and models/ (GitHub) it must still work.

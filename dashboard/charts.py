@@ -184,3 +184,29 @@ def bar_chart(rows, colors, unit="%", description="", decimals=0, limit=None):
                    line.mark_text(align="left", dx=4, dy=-6, baseline="bottom", color=colors["muted"], fontSize=11).encode(
                        x=alt.X("z:Q", scale=alt.Scale(domain=[low, top])), y=alt.value(0), text="t:N")]
     return _finish(layers, 34 * max(len(rows), 1) + 20 + (14 if limit else 0), description, colors)
+
+
+def effect_chart(rows, colors, description=""):
+    """Signed horizontal bars for an explanation (LIME): right = pushed the forecast up, left = down, largest effect on
+    top. Direction is shown three ways: side of the zero line, colour (checked for colour blindness), and the signed
+    number at the end of each bar. rows: label, value, text."""
+    rows = rows.dropna(subset=["value"]).copy()
+    if not len(rows):
+        rows = pd.DataFrame({"label": [], "value": [], "text": []})
+    rows["direction"] = ["Pushed up" if v > 0 else "Pushed down" for v in rows["value"]]
+    order = list(rows.assign(size=rows["value"].abs()).sort_values("size", ascending=False)["label"])
+    reach = max(float(rows["value"].abs().max()) if len(rows) else 0, 1e-9) * 1.25
+    scale = alt.Scale(domain=[-reach, reach])
+    y = alt.Y("label:N", sort=order, title=None, axis=alt.Axis(labelLimit=320, labelColor=colors["ink"], labelFontSize=12))
+    x = alt.X("value:Q", title=None, scale=scale, axis=alt.Axis(tickCount=5, format="~r"))
+    color = alt.Color("direction:N", legend=None, scale=alt.Scale(domain=["Pushed up", "Pushed down"],
+                                                                  range=[colors["raises"], colors["lowers"]]))
+    base = alt.Chart(rows)
+    tooltip = [alt.Tooltip("label:N", title="Condition"), alt.Tooltip("direction:N", title="Effect"),
+               alt.Tooltip("text:N", title="Weight")]
+    bars = base.mark_bar(cornerRadiusEnd=4, height={"band": 0.55}).encode(x=x, y=y, color=color, tooltip=tooltip)
+    right = base.transform_filter("datum.value > 0").mark_text(align="left", dx=5, color=colors["muted"], fontSize=11)
+    left = base.transform_filter("datum.value <= 0").mark_text(align="right", dx=-5, color=colors["muted"], fontSize=11)
+    labels = [m.encode(x=alt.X("value:Q", scale=scale), y=y, text="text:N") for m in (right, left)]
+    zero = alt.Chart(pd.DataFrame({"z": [0]})).mark_rule(color=colors["axis"]).encode(x=alt.X("z:Q", scale=scale))
+    return _finish([zero, bars, *labels], 34 * max(len(rows), 1) + 20, description, colors)

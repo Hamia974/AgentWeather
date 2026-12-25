@@ -24,11 +24,14 @@ def header(view):
             f'{escape(view.badge)}</span></div>')
 
 
+def notice(level, title, text):
+    """One notice box: level error | warning | info. Used for view.notices and by pages with their own messages."""
+    return (f'<div class="aw-notice" role="{"alert" if level == "error" else "note"}" style="--tone:var(--aw-{level})">'
+            f'<span class="mark">{MARKS[level]}</span><span><b>{escape(title)}.</b> {escape(text)}</span></div>')
+
+
 def notices(view):
-    return "".join(
-        f'<div class="aw-notice" role="{"alert" if n.level == "error" else "note"}" style="--tone:var(--aw-{n.level})">'
-        f'<span class="mark">{MARKS[n.level]}</span><span><b>{escape(n.title)}.</b> {escape(n.text)}</span></div>'
-        for n in view.notices)
+    return "".join(notice(n.level, n.title, n.text) for n in view.notices)
 
 
 def section(title, subtitle=""):
@@ -208,6 +211,19 @@ def figure_cards(figures):
 
 def note(text):
     return f'<p class="aw-text">{escape(text)}</p>'
+
+
+def plain_chart_title(title, small=""):
+    """A chart title without a view (past forecasts, explanations)."""
+    return (f'<div class="aw-chart-title"><span>{escape(title)}</span>'
+            f'<small>{escape(small)}</small></div>')
+
+
+def effect_legend(colors):
+    """The two colours of an explanation chart, always with words: bars also point left or right."""
+    return (f'<div class="aw-legend"><span><i class="aw-key" style="background:{colors["raises"]}"></i>'
+            f'Pushed the forecast up (bar to the right)</span><span><i class="aw-key" style="background:{colors["lowers"]}">'
+            f'</i>Pushed the forecast down (bar to the left)</span></div>')
 
 
 def level_list(metric, found, total):

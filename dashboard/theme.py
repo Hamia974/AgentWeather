@@ -1,18 +1,20 @@
 """One visual system for the whole dashboard: the colours (light and dark) and the CSS.
 
 Roles, not raw colours, are used everywhere else. Observed values are always grey, forecasts always
-blue, fallback hours always orange, and in a replay what was observed afterwards is green. Status colours appear only with a word next to them.
+blue, fallback hours always orange, and in a replay what was observed afterwards is green.
+In an explanation (LIME) an effect that raises the forecast is blue and one that lowers it is raspberry; the pair was
+checked for colour-blind separation in both themes, and the bars also point right or left. Status colours appear only with a word next to them.
 """
 PALETTES = {
     "light": {
         "page": "#f9f9f9", "surface": "#ffffff", "ink": "#191919", "muted": "#666666", "grid": "#e7e7e7",
         "axis": "#c2c2c2", "border": "rgba(11,11,11,0.10)", "observed": "#666666", "forecast": "#257de0",
-        "fallback": "#f47230", "afterwards": "#00b894", "info": "#257de0", "warning": "#fbb315", "error": "#dc3c3d", "good": "#0aac23",
+        "fallback": "#f47230", "afterwards": "#00b894", "raises": "#257de0", "lowers": "#c2457a", "info": "#257de0", "warning": "#fbb315", "error": "#dc3c3d", "good": "#0aac23",
     },
     "dark": {
         "page": "#0b0b0b", "surface": "#191919", "ink": "#efefef", "muted": "#9c9c9c", "grid": "#303030",
         "axis": "#474747", "border": "rgba(255,255,255,0.10)", "observed": "#9c9c9c", "forecast": "#338ced",
-        "fallback": "#e76624", "afterwards": "#00a888", "info": "#338ced", "warning": "#fbb315", "error": "#dc3c3d", "good": "#0aac23",
+        "fallback": "#e76624", "afterwards": "#00a888", "raises": "#338ced", "lowers": "#d9598f", "info": "#338ced", "warning": "#fbb315", "error": "#dc3c3d", "good": "#0aac23",
     },
 }
 # The six US EPA categories keep their familiar colour order; the name is always written out.
