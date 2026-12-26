@@ -4,7 +4,7 @@
 
 Repository: `Hamia974/AgentWeather` (branch `main`)
 Hosted dashboard: <https://agentweather-yvse6i9hmynqopewomxv6j.streamlit.app/> (Streamlit Community Cloud)
-Report date: 24 December 2026; updated 25 December 2026 for the dashboard additions (Section 17.3)
+Report date: 24 December 2026; updated 25 December 2026 for the dashboard additions and 26 December 2026 for their deployment (Section 17.3)
 
 > **Status at the time of writing.** All 30 planned days of work are implemented and documented. Since 13 December 2026, every write to the Hopsworks feature store has failed because of an error inside Hopsworks (Section 18). Because of this, **no new observations have been stored since 13 December 2026**. The hourly workflow is switched off, and the newest stored data is more than ten days old. Everything in this report that depends on live operation is described as designed and tested, not as currently running.
 
@@ -835,7 +835,7 @@ The app is deployed on **Streamlit Community Cloud** at <https://agentweather-yv
 
 **Failure handling.** A failed Hopsworks read shows only a safe category ("key refused", "no answer in time", "not reachable"), never the error text. Live reads have a 120-second deadline.
 
-**Owner verification.** The owner verified the deployment on 20 December 2026.
+**Owner verification.** The owner verified the deployment on 20 December 2026, and the three additions of Section 17.3 on 26 December 2026.
 
 **Access.** At the time of the final audit, the app was **shared by invitation**: an anonymous visitor is redirected to a Streamlit login.
 
@@ -857,13 +857,19 @@ Screenshots in [`docs/screenshots/`](screenshots/):
 | Overview, replay (historical time), desktop | [`07_overview_replay_desktop.png`](screenshots/07_overview_replay_desktop.png) |
 | Forecast, replay (historical time), desktop | [`08_forecast_replay_desktop.png`](screenshots/08_forecast_replay_desktop.png) |
 
-The replay screenshots show a **historical** forecast at a past time (13 December 2026). They are not current weather. The screenshots were taken before the dashboard additions of Section 17.3, so they do not show the two new pages.
+The replay screenshots show a **historical** forecast at a past time (13 December 2026). They are not current weather. The screenshots were taken before the dashboard additions of Section 17.3, so they do not show the two new pages or the LIME section. No screenshots of the additions have been added. An attempt on 26 December 2026 to capture them locally in the hosted configuration was abandoned: the ledger read worked, but the live feature read repeatedly timed out ("Deadline Exceeded"), so the page header showed the labelled demo fallback.
 
 ![Overview page, replay mode](screenshots/07_overview_replay_desktop.png)
 
 ### 17.3 Dashboard additions (25 December 2026)
 
-After Day 30, three additions were made to the dashboard. They follow the same read-only design, and they do **not** change the live forecast: a forecast from data older than 3 hours is still hidden on the Overview and Forecast pages. They were built and tested locally (Section 19.3). **At the time of writing, they had not yet been deployed to the hosted app.**
+After Day 30, three additions were made to the dashboard. They follow the same read-only design, and they do **not** change the live forecast: a forecast from data older than 3 hours is still hidden on the Overview and Forecast pages. They were built and tested locally (Section 19.3), committed on 25 December 2026 (commit `70eb69d`; GitHub CI run 9 passed all four jobs) and deployed. **The owner verified them in the hosted app on 26 December 2026:**
+
+- Past forecasts reads Forecast Ledger v1 read only, shows the retrospective bootstrap reconstruction saved on 6 December 2026 at 10:35 Pakistan time with all eight outputs, states its 23 of 24 hours and the missing target hour, and warns that it was computed about 48 hours after its newest input data and is not a real-time operational forecast;
+- Data analysis shows all 16 figures, the main findings, the statistics and the topic sections, and explains the six-month, 4,336-row limitation;
+- Monitoring → Models shows the saved LIME explanation below SHAP, with the model (Ridge, version 1), the input data hour, the target hour, the method and the feature contributions, identified as one historical explanation, not a live one.
+
+The deployment does not change the system's state: Hopsworks writes are still blocked, hourly collection is off, retraining is disabled, and the live forecast stays hidden until observations are less than 3 hours old.
 
 **Past forecasts page.**
 
@@ -960,7 +966,7 @@ Run on 25 December 2026, after the final wording and documentation changes. Noth
 | Full offline suite | fresh copy, project environment | **28 passed, 0 failed, 28 modules** (the LIME reproduction is skipped there, by design, because the features and models are absent) |
 | Ruff (`ruff check src dashboard`, ruff 0.17.7) | project environment | All checks passed |
 
-The dashboard test also checks that no non-test dashboard module imports the invented test values in `dashboard/test_doubles.py`. GitHub CI did not run on these changes, because they have not been pushed.
+The dashboard test also checks that no non-test dashboard module imports the invented test values in `dashboard/test_doubles.py`. GitHub CI had not run on these changes when the table above was made. After they were pushed (commit `70eb69d`, 25 December 2026), CI run 9 completed successfully, with all four jobs passing: Compile and lint, Offline tests (full install), Clean install of the hourly requirements, and Clean install of the dashboard requirements.
 
 ### 19.4 Not tested
 
@@ -1055,7 +1061,7 @@ Two cosmetic dashboard issues were found in the final audit and were **not fixed
 5. **The EDA covers only six months** and was not re-run on the two-year dataset.
 6. **Agent performance is unmeasured** beyond six LLM calls (Section 20).
 7. **No retraining in production.** The controller is disabled, and there is no daily training schedule.
-8. **No complete live 24-hour forecast is available.** The only model-made past forecast is the retrospective bootstrap reconstruction, which covers 23 of 24 hours. The Past forecasts page needs a working Hopsworks read and has no offline copy. The dashboard additions are not yet deployed, and the hosted app is invite-only.
+8. **No complete live 24-hour forecast is available.** The only model-made past forecast is the retrospective bootstrap reconstruction, which covers 23 of 24 hours. The Past forecasts page needs a working Hopsworks read and has no offline copy. The hosted app is invite-only.
 9. **LIME and SHAP are static** (computed in December 2026), not recomputed hourly. The dashboard shows one saved LIME explanation, for the input hour 4 Dec 2026 06:00 UTC, and cannot generate new ones. The EDA page shows the six-month analysis only.
 10. **One city, one horizon.**
 11. **Hosted Monitoring is limited.** It cannot show local logs, so it relies on the few rows in Hopsworks.
@@ -1131,9 +1137,9 @@ Its main open limitation is external: since 13 December 2026, Hopsworks has reje
 | Champions in the registry | yes | yes | v1, 4 Dec 2026 | yes (read) |
 | 24-hour forecast | yes | yes | replay at 13 Dec 2026 08:00: `ok` | stale, so hidden |
 | Forecast Ledger with duplicate protection | yes | yes | bootstrap plus 6 Dec run | **no** (writes) |
-| SHAP and LIME | yes | yes | Day 12 outputs; LIME reproduced exactly, 25 Dec 2026 | files; SHAP and the saved LIME shown on the dashboard (local; not yet deployed) |
-| Past forecasts page (ledger, read only) | yes | yes | bootstrap reconstruction, 23 of 24 hours; 1-hour fallback run | needs a Hopsworks read; not yet deployed |
-| Data analysis page (16 EDA figures) | yes | yes | Day 6 six-month EDA | local; not yet deployed |
+| SHAP and LIME | yes | yes | Day 12 outputs; LIME reproduced exactly, 25 Dec 2026 | files; SHAP and the saved LIME shown on the dashboard (deployed; verified in the hosted app on 26 Dec 2026) |
+| Past forecasts page (ledger, read only) | yes | yes | bootstrap reconstruction, 23 of 24 hours; 1-hour fallback run | needs a Hopsworks read; deployed, verified in the hosted app on 26 Dec 2026 |
+| Data analysis page (16 EDA figures) | yes | yes | Day 6 six-month EDA | deployed; verified in the hosted app on 26 Dec 2026 |
 | LangGraph graph | yes | yes | dry runs, 13 and 20 Dec 2026 | dry run only |
 | Alert and Report agents with LLM | yes | yes | 6 LLM calls, 6 Dec 2026 | blocked by stale data |
 | Drift Agent | yes | yes | 16 `drift_log` rows, 12 Dec 2026 (insufficient data) | dry run; not assessed |

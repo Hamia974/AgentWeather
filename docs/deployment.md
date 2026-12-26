@@ -46,7 +46,15 @@ Sources (read 18 December 2026): Streamlit docs on [secrets](https://docs.stream
 | Monitoring: retraining runs | `retrain_log` (does not exist yet: nothing was registered), so "Not recorded" | as demo | invented | `logs/retrain_log.jsonl` |
 | Monitoring: hourly pipeline runs | not available: the summaries are local files (`logs/hourly/`) | as demo | invented | local summaries |
 
-**Requires Hopsworks:** live features, the registry models (and so every model forecast and model fact on a server), and all real monitoring records on a server.
+**Pages added on 25 December 2026 (deployed; verified in the hosted app by the owner on 26 December 2026):**
+
+| Section | Hosted, live, Hopsworks answers | Hosted, no key, wrong key or Hopsworks too slow | Hosted, demo | Local, replay |
+|---|---|---|---|---|
+| Past forecasts | `forecast_ledger` v1, read only, read at once; the bootstrap run is labelled a retrospective historical forecast reconstruction (23 of 24 hours, the missing hour left missing) | it still tries the ledger read (it is separate from the feature read); if that fails, the reason and no records (there is no offline copy) | read only when the visitor presses the button; needs a key | as demo |
+| Data analysis | the 16 committed figures in `docs/eda/` and `docs/eda_summary.md`, with the six-month limitation | the same (files in git) | the same | the same |
+| Monitoring "Models": LIME | the one saved explanation in `docs/explain/lime_latest.csv` (files in git); nothing is computed, and `lime` and `shap` are not installed | the same | the same | the same |
+
+**Requires Hopsworks:** the Forecast Ledger records on the Past forecasts page, live features, the registry models (and so every model forecast and model fact on a server), and all real monitoring records on a server.
 
 **Current state of the data.** Collection has stopped since 13 December 2026 (the Hopsworks write problem in `docs/progress.md`). Live mode therefore shows "The data is old" and hides the forecast, which is correct: it does not forecast from 5-day-old data.
 
@@ -93,7 +101,7 @@ Before deployment (18 December 2026, Windows, Python 3.12; details in `docs/prog
 | Real read-only live read with the minimal install | features and 8 of 8 registry models read; 6 of 7 agent tables read, `weather_reports` named as unreadable |
 | Layout | 1400 px and 390 px, light and dark: no horizontal overflow, no browser errors |
 
-After deployment: open the hosted URL, check that the app starts, open the three pages and the Monitoring tabs, and check the badge and notices. Record the result in `docs/progress.md`. Do not call live data working on the server before it has been seen there.
+After deployment: open the hosted URL, check that the app starts, open every page (five since 26 December 2026) and the Monitoring tabs, and check the badge and notices. Record the result in `docs/progress.md`. Do not call live data working on the server before it has been seen there.
 
 ## Troubleshooting
 

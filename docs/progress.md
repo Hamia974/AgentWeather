@@ -16,7 +16,7 @@ Rules for this file: never mark a task completed unless it was implemented, test
 
 ## 1. Status summary
 
-Last updated: 2026-12-25 (formal report and three dashboard additions, local only and not deployed; see the entry "After Day 30"). Current position: **All 30 days are done. The dashboard is deployed (Day 28, verified by the owner on 2026-12-20), system testing (Day 29) and the final documentation (Day 30) are done. Hopsworks writes are still blocked by an external Hudi issue, so no new data has been collected since 13 December 2026.**
+Last updated: 2026-12-26 (formal report and three dashboard additions, committed as `70eb69d`, deployed and verified by the owner in the hosted app on 2026-12-26; see the two "After Day 30" entries). Current position: **All 30 days are done. The dashboard is deployed (Day 28, verified by the owner on 2026-12-20), system testing (Day 29) and the final documentation (Day 30) are done. Hopsworks writes are still blocked by an external Hudi issue, so no new data has been collected since 13 December 2026.**
 
 Commit dates come from `git log`. Days 2–14 are development days, not calendar days.
 
@@ -1549,7 +1549,7 @@ Remaining tasks:
 
 ### After Day 30: Report and dashboard additions (2026-12-25)
 
-Status: **Completed locally, not deployed and not committed.** This is extra work after the 30-day roadmap, done at the owner's request. No Hopsworks writes, no model or registry changes, no retraining, no workflow, secret or deployment changes.
+Status: **Completed locally, not deployed and not committed.** (Update, 2026-12-26: since committed as `70eb69d`, deployed and verified in the hosted app; see the next entry.) This is extra work after the 30-day roadmap, done at the owner's request. No Hopsworks writes, no model or registry changes, no retraining, no workflow, secret or deployment changes.
 
 Objectives:
 - Write the formal project report (`docs/report.md`) and link it from the README.
@@ -1605,9 +1605,50 @@ Issues encountered and fixes applied (for the report):
 
 Remaining tasks:
 - Owner approval to commit and push, then to redeploy. The hosted app does not have these pages until then.
+  - Update (2026-12-26): done. Committed and pushed as `70eb69d` with the owner's approval, and verified in the hosted app; see the next entry.
 - The two cosmetic dashboard issues from Day 29 are still open.
 - The screenshots in `docs/screenshots/` predate these additions.
 - Hopsworks writes are still blocked.
+
+### After Day 30: Dashboard additions deployed and verified (2026-12-26)
+
+Status: **Completed.** The three dashboard additions are live in the hosted app and were verified there by the owner. The work today was documentation only: no dashboard code, models, data, Hopsworks tables, registry, secrets, GitHub Actions or Streamlit settings were changed.
+
+Objectives:
+- Record the commit, the CI result and the owner's verification of the hosted app.
+- Replace the statements that said the additions were not yet deployed.
+- If practical, add screenshots of the new pages.
+
+What happened:
+- **Commit and push (2026-12-25, owner-approved):** `70eb69d` "Dashboard additions: past forecasts, data analysis and LIME, with the formal report", 22 files. Local `main` and GitHub `main` both pointed to `70eb69d`.
+- **GitHub CI, run 9 on `70eb69d`:** completed successfully. Jobs: Compile and lint (7 s), Offline tests (full install) (2 m 45 s), Clean install of the hourly requirements (1 m 20 s), Clean install of the dashboard requirements (54 s), all completed successfully. Read from the public Actions page; the `gh` CLI is not installed and the unauthenticated API limit was used up. The scheduled Hourly pipeline runs were skipped, as designed (`AGENTWEATHER_MODE` is not set).
+- **Hosted app, verified manually by the owner (2026-12-26):**
+  - Past forecasts: reads Forecast Ledger v1 read only; shows the retrospective bootstrap reconstruction saved on 6 Dec 2026 at 10:35 Pakistan time, with all eight outputs; states 23 of 24 hours and the missing target hour; warns that it was computed about 48 hours after the newest input data and is not a real-time operational forecast.
+  - Data analysis: all 16 figures, the main findings, the statistics and the topic sections; the six-month, 4,336-row limitation is explained.
+  - Monitoring → Models: the saved LIME explanation below SHAP, with Ridge v1, the input data hour, the target hour, the method and the feature contributions, identified as one historical explanation, not a live one.
+- **Screenshots: not refreshed.** I tried to capture the new pages from an export of `70eb69d` run in the hosted configuration (dashboard packages only, no `data/`, `models/` or `logs/`, Hopsworks key only, read only). The first login hung, and after a restart the live feature read failed every time with Arrow Flight "Deadline Exceeded" (24 errors in the log over about a quarter of an hour). The ledger read worked, and the Past forecasts content was correct, but the page header showed the labelled demo fallback for the features. Such captures would not represent the hosted app the owner checked, so none were added to `docs/screenshots/`.
+
+Unchanged:
+- Hopsworks writes are still blocked, and hourly collection is off.
+- Retraining is disabled; no automatic or daily training runs.
+- The live forecast needs observations less than 3 hours old and stays hidden.
+- The EDA covers six months only. LIME is one saved historical explanation.
+- The Past forecasts page needs a working Hopsworks read.
+
+Files modified: `README.md`, `CLAUDE.md`, `docs/report.md`, `docs/deployment.md`, `docs/progress.md`, `docs/final_submission_audit.md`.
+
+Commands executed: the documentation checks listed in the test results below.
+
+Test results (actual output):
+- Relative links in the six edited files (files and heading anchors): 168 checked, 0 problems.
+- No remaining undated "not yet deployed" statement; the older ones are dated records with an update note.
+- `git diff --check`: clean. Only the six documentation files changed.
+- Offline suite, run as a regression check: **28 passed, 0 failed, 28 modules**.
+
+Remaining tasks:
+- Screenshots of the new pages (for example from the hosted app, by the owner).
+- Owner approval to commit this documentation update.
+- External: the Hopsworks write fix.
 
 ---
 

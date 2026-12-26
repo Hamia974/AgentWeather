@@ -69,7 +69,7 @@ Eight outputs for Lahore, each 24 hours ahead:
   - **Drift Agent:** data drift and model drift.
 - **Controlled retraining.** Eligibility checks, candidate training in an isolated folder, comparison with the champions and an audit log. Disabled by default.
 - **Automation.** An hourly GitHub Actions workflow (inactive until enabled) and a separate CI workflow for every push.
-- **Streamlit dashboard.** Overview, Forecast and Monitoring pages, with live, replay and demo modes, deployed on Streamlit Community Cloud. Added locally on 25 December 2026 and **not yet deployed**: a Past forecasts page (a retrospective historical forecast reconstruction from the Forecast Ledger), a Data analysis page (the 16 EDA figures) and the saved LIME explanation next to SHAP.
+- **Streamlit dashboard.** Overview, Forecast and Monitoring pages, with live, replay and demo modes, deployed on Streamlit Community Cloud. Added on 25 December 2026 and deployed and verified by the owner in the hosted app on 26 December 2026: a Past forecasts page (a retrospective historical forecast reconstruction from the Forecast Ledger), a Data analysis page (the 16 EDA figures) and the saved LIME explanation next to SHAP.
 
 ---
 
@@ -270,12 +270,12 @@ The LLM is Groq's `openai/gpt-oss-20b`. Calls retry on timeouts and server error
 
 ## Dashboard
 
-A read-only Streamlit app (`dashboard/`, details in [docs/dashboard.md](docs/dashboard.md)). The deployed version has three pages:
+A read-only Streamlit app (`dashboard/`, details in [docs/dashboard.md](docs/dashboard.md)). It has five pages. The original three (Days 25–28):
 - **Overview:** current or last known conditions, data freshness and coverage, and hourly charts for all eight outputs.
 - **Forecast:** one output in detail: the timeline, a comparison with the day before, AQI and UV categories with health advice, and the facts of the model behind the forecast.
 - **Monitoring:** agent runs and their steps, alerts and reports, drift checks, models (stored errors and SHAP), retraining and the hourly pipeline.
 
-Added on 25 December 2026, tested locally and **not yet deployed to the hosted app** (details: [docs/report.md](docs/report.md), Section 17.3):
+Added on 25 December 2026 (commit `70eb69d`; GitHub CI run 9 passed all four jobs) and **deployed**. The owner verified all three additions in the hosted app on 26 December 2026 (details: [docs/report.md](docs/report.md), Section 17.3):
 - **Past forecasts:** the forecast rows stored in the Forecast Ledger, read from Hopsworks (read only; without a working Hopsworks read the page shows no records). Each run shows three different times: the input data hours, when it was computed and saved, and the target hours.
   - The main run, `bootstrap-202612060533`, is a **retrospective historical forecast reconstruction**, not an operational forecast. Its input data hours are 3 Dec 2026 08:00 to 4 Dec 2026 06:00 UTC, but it was computed on 6 Dec 2026 05:35 UTC, about 48 hours after its newest input hour, with the saved Ridge and Random Forest v1 models. It covers 23 of the 24 target hours; the target hour 4 Dec 2026 07:00 UTC is missing and stays missing.
   - These results demonstrate reproducible historical model inference (recomputing them with the saved models gives the same values), not live forecast availability or real-time operational forecasting.
@@ -295,7 +295,7 @@ The dashboard never presents demo, replayed, old or imputed values as current ob
 
 ### Screenshots
 
-All screenshots are genuine captures of the dashboard at commit `a04ba52`, taken on 20 December 2026. They predate the Past forecasts and Data analysis pages and the LIME section:
+All screenshots are genuine captures of the dashboard at commit `a04ba52`, taken on 20 December 2026. They predate the Past forecasts and Data analysis pages and the LIME section; no screenshots of those have been added yet:
 - **Live mode:** the deployed configuration (the dashboard packages only; no local data, logs or models), reading Hopsworks.
 - **Replay mode:** a local run.
 
@@ -445,7 +445,7 @@ The dashboard runs on **Streamlit Community Cloud** from the `main` branch:
 
 Only three settings are read from the secrets store (`dashboard/hosting.py`). No key is in the repository.
 
-Hosted URL: <https://agentweather-yvse6i9hmynqopewomxv6j.streamlit.app/>. The owner checked it on 20 December 2026: all pages load, live mode reads Hopsworks, and the forecast is hidden because the data is old.
+Hosted URL: <https://agentweather-yvse6i9hmynqopewomxv6j.streamlit.app/>. The owner checked it on 20 December 2026: all pages load, live mode reads Hopsworks, and the forecast is hidden because the data is old. On 26 December 2026 the owner checked the three additions there: the Past forecasts page reads the Forecast Ledger (read only) and shows the retrospective bootstrap reconstruction with its 23 of 24 hours and the missing target hour; the Data analysis page shows all 16 figures with the six-month limitation; and the Monitoring page shows the saved LIME explanation below SHAP. The live forecast is still hidden, because it needs observations less than 3 hours old.
 
 Step-by-step guide, data availability per mode and troubleshooting: [docs/deployment.md](docs/deployment.md).
 
@@ -485,7 +485,7 @@ Step-by-step guide, data availability per mode and troubleshooting: [docs/deploy
 - The exploratory analysis covers June to December 2026, not the full two-year history used for training.
 - No complete live 24-hour forecast is available: the live forecast stays hidden while observations are stale. The only stored 24-hour forecast set is the retrospective bootstrap reconstruction (23 of 24 hours), and the only live-time run has one hour of fallback values.
 - LIME is one saved explanation for one historical forecast, and SHAP is a saved global summary; neither is computed for the hour on screen.
-- The Past forecasts, Data analysis and LIME additions are not yet deployed to the hosted app.
+- The Past forecasts page depends on a working Hopsworks read. When Hopsworks does not answer, it names the reason and shows no records; there is no offline copy.
 - The live retraining and registration path is implemented and tested offline but has never run against production. It is disabled by design.
 - The hosted app is shared by invitation, and Streamlit Community Cloud apps sleep when unused, so the first visit can be slow.
 

@@ -1,6 +1,13 @@
-# Dashboard (Days 25–28)
+# Dashboard (Days 25–28, additions of 25 December 2026)
 
-A Streamlit app with three pages. **Overview** (Day 25) shows Lahore's weather and air quality, how far the data can be trusted, and the next 24 hours for all 8 metrics. **Forecast** (Day 26) explores one metric in detail. **Monitoring** (Day 27) shows what the agents, the drift checks, the retraining controller and the hourly runs recorded. It only reads: it never writes to Hopsworks, trains or registers models.
+A Streamlit app with five pages:
+- **Overview** (Day 25): Lahore's weather and air quality, how far the data can be trusted, and the next 24 hours for all 8 metrics.
+- **Forecast** (Day 26): one metric in detail.
+- **Past forecasts** (added 25 December 2026): the forecast rows stored in the Forecast Ledger, with their input, computation and target times.
+- **Data analysis** (added 25 December 2026): the 16 figures of the exploratory analysis (Day 6), with captions and its six-month limitation.
+- **Monitoring** (Day 27): what the agents, the drift checks, the retraining controller and the hourly runs recorded; since 25 December 2026 its Models tab also shows the one saved LIME explanation below SHAP.
+
+The three additions were committed as `70eb69d`, deployed, and verified by the owner in the hosted app on 26 December 2026. The app only reads: it never writes to Hopsworks, trains or registers models, and it never computes forecasts or explanations of its own.
 
 ## Run it
 
@@ -62,6 +69,23 @@ Where its numbers come from, and what it does not claim:
 - **One day is not an evaluation.** The comparison describes the chosen day only.
 - The health advice is general information, not medical advice.
 
+## The Past forecasts page
+
+It shows what the Forecast Ledger (`forecast_ledger` v1) holds, read through `read_fg_if_exists` only (never creates a table), with the 120 s deadline and a one-hour cache. **It needs a working Hopsworks read.** In live mode it reads at once, separately from the feature read; in the other modes it reads only when the visitor presses "Read the saved forecasts (read only)". Without a key or an answer it names the reason and shows no records; there is no offline copy.
+
+- **Checks** (`history.check_ledger`): a row is left out, and counted, for a missing or impossible time (saved before its input hour), a target that is not 24 hours after its input hour, an unknown metric, a missing, infinite or out-of-range value, or a repeated run, hour and metric. Nothing is filled in.
+- **Three times per run:** the input data hours (origins), when it was computed and saved (`created_at`), and the target hours.
+- **Retrospective runs:** a run saved more than 3 hours after its newest input hour is labelled **"Retrospective historical forecast reconstruction"**, with a warning that its values were not available at the time of that data and do not represent current weather.
+- **What the ledger holds:**
+  - `bootstrap-202612060533`: input data hours 3 Dec 2026 08:00 to 4 Dec 2026 06:00 UTC, computed on 6 Dec 2026 05:35 UTC (10:35 Pakistan time), about 48 hours later, with the saved Ridge and Random Forest v1 models. It covers **23 of 24** target hours; the target hour 4 Dec 07:00 UTC (12:00 Pakistan time) is missing and stays missing. Recomputing it with the saved models gives the same values, which shows reproducible historical model inference, not live forecast availability or real-time operational forecasting.
+  - `202612060543`: one input hour (6 Dec 2026 05:00 UTC), computed when its data was new; one hour, all fallback values ("same as the day before").
+- Summary cards, an "Incomplete" notice naming the missing hours, a paragraph on how the run was made, and Charts and Table tabs for all eight outputs.
+- **It does not replace the live forecast.** The Overview and Forecast pages still hide the forecast when the newest data is more than 3 hours old.
+
+## The Data analysis page
+
+It shows the 16 PNG figures committed in `docs/eda/`, grouped by topic (air quality; temperature and humidity; rain; sun and wind; relationships), each with "What it shows" and "What to learn", plus the main findings and the statistics table read from `docs/eda_summary.md`. A notice above everything states the limitation: the analysis covers **six months** (4,336 hourly rows, 6 June to 3 December 2026), mostly from CAMS and Open-Meteo estimates, and was **not re-run on the two-year history** used for training. A missing figure is named, never replaced. The files are in Git, so the page works on a deployment without Hopsworks.
+
 ## The Monitoring page
 
 It shows recorded facts only. A line at the top says where the records come from and how old the newest one is. When it is more than 3 hours old, a sentence says that the page describes the system as it was.
@@ -78,7 +102,7 @@ Five summary cards (last agent run, drift, models, retraining, last hourly run),
 1. **Agent runs:** the recent runs with their result (completed, skipped, failed, not recorded) and whether they were test runs, then the steps of one run in execution order. A step that did not run says why: old data, a failed Alert Agent, no report needed, drift turned off.
 2. **Alerts and reports:** active published alerts (hazard still ahead, forecast at most 24 hours old), the latest report, what the Alert and Report Agents did, and the LLM calls: successful, failed, and how many texts came from templates.
 3. **Drift:** the latest saved check, with data drift and model drift in separate tabs: a score chart with the drift threshold (only checks that were assessed), and a table with result, score, data used, time window and the recorded reason. Then later checks that kept only a summary.
-4. **Models:** the model of each metric with its version, training date, the tested error stored in the model file, the simple rule's error and the recent error from the drift check. A bar chart compares each model with the simple rule, and a SHAP chart shows which inputs matter most (`docs/explain/`).
+4. **Models:** the model of each metric with its version, training date, the tested error stored in the model file, the simple rule's error and the recent error from the drift check. A bar chart compares each model with the simple rule, and a SHAP chart shows which inputs matter most (`docs/explain/`). Below SHAP, a **LIME** section shows the one saved explanation in `docs/explain/lime_latest.csv` (made on Day 12): the forecast from the input data hour 4 Dec 2026 06:00 UTC (11:00 Pakistan time) for 5 Dec 2026 06:00 UTC, by the version 1 model (Ridge for most metrics, Random Forest for precipitation and UV), with the method, signed contribution bars and the three strongest conditions in words. It is **one historical explanation, not a live one**: the dashboard never runs LIME, and a deployment has neither `lime` nor `shap` installed. Re-running LIME on that data reproduced every saved rule and weight (`src/explain/lime_record_test.py`). The rows are checked (one data hour, finite weights, known inputs) and anything left out is named.
 5. **Retraining:** four counts that are never mixed up (requests, runs, trained, registered), and the latest run with each eligibility check and its reason.
 6. **Pipeline:** data freshness and the latest hourly run with its stages and errors.
 
@@ -103,26 +127,30 @@ Rules of this page:
 | `overview.py` | The Overview page: the order of the sections |
 | `forecast_page.py` | The Forecast page: its controls and the order of its sections |
 | `explore.py` | The calculations of the Forecast page: figures, comparisons, AQI sources, categories, model facts (no Streamlit) |
+| `past_page.py` | The Past forecasts page: run choice, notices, cards, charts and table |
+| `history.py` | Reads and checks the Forecast Ledger (read only), groups runs, and writes their times and warnings in words (no Streamlit) |
+| `eda_page.py` | The Data analysis page: limitation notice, findings, statistics, figures by topic |
+| `eda.py` | The list of the 16 figures with captions, and the parsing of `docs/eda_summary.md` (no Streamlit) |
 | `monitor_page.py` | The Monitoring page: its tabs and the order of its sections |
 | `records.py` | Reads the records: local logs, Hopsworks tables (live, read only), demo; `for_view()` (no Streamlit) |
-| `monitor.py` | The calculations of the Monitoring page: runs, steps, drift, LLM, retraining, models, SHAP, in plain words (no Streamlit) |
+| `monitor.py` | The calculations of the Monitoring page: runs, steps, drift, LLM, retraining, models, SHAP and the saved LIME explanation, in plain words (no Streamlit) |
 | `components.py` | Cards, notices, titles; returns HTML, loads nothing |
-| `charts.py` | The hourly chart of a metric, the comparison chart, and horizontal bars (Day 27) |
+| `charts.py` | The hourly chart of a metric, the comparison chart, horizontal bars (Day 27), and signed bars for LIME |
 | `data.py` | Sources, fallbacks, observed history, forecast table, notices; `build_view()` returns a `View` |
 | `formatting.py` | Values, units, times and reasons as text |
 | `theme.py`, `.streamlit/config.toml` | Colours (light and dark) and spacing |
 | `demo.py` | The invented demo table and demo monitoring records |
-| `test_doubles.py` | Small stand-in models and tables, used only by the tests |
+| `test_doubles.py` | Small stand-in models and tables and an invented ledger (run ids contain `TEST-ONLY`), used only by the tests; `dashboard_test` checks that no page or data module imports it |
 | `hosting.py` | Day 28: copies the platform's secrets (`st.secrets`) into the environment; only `HOPSWORKS_API_KEY`, `HOPSWORKS_PROJECT`, `AGENTWEATHER_DASHBOARD_MODE` (no Streamlit) |
 | `requirements.txt` | Day 28: the packages of a deployment, nothing for training or agents |
 
 Forecasts come from `InferenceEngine.predict` (`src/forecast/inference.py`). The dashboard has no forecasting or model-loading code; its test checks that.
 
-**To add a page:** write a module with `render(view, colors)` and add one line to `PAGES` in `app.py`. The page choice then shows it. The Monitoring page also gets its records: `PAGES` passes `view_records(view)`.
+**To add a page:** write a module with `render(view, colors)` and add one line to `PAGES` in `app.py`. The page choice then shows it. The Monitoring page also gets its records: `PAGES` passes `view_records(view)`, and the Past forecasts page gets the cached ledger reader `ledger_records`.
 
 ## Tests
 
-All four are offline and part of `python -m src.ci.run_tests`.
+All seven are offline and part of `python -m src.ci.run_tests`.
 
 `python -m dashboard.dashboard_test` checks formatting, missing and invalid values, old data, fallbacks, every source and a hanging connection, the chart definitions, and runs the real page in all three modes with Streamlit's test tool.
 
@@ -131,3 +159,9 @@ All four are offline and part of `python -m src.ci.run_tests`.
 `python -m dashboard.monitor_page_test` checks reading the logs (damaged lines, missing files, nothing from after the chosen time), every source and its failures, that not enough data is never shown as no drift, runs and steps, the LLM counts, active alerts, the four retraining counts, model facts and SHAP shares, and the real page in all three modes, without real logs and without logging in.
 
 `python -m dashboard.hosting_test` (Day 28) checks the secrets bridge (only the three names, a local value wins, a missing store is empty), the failure messages (a refused key, a timeout and anything else differ and never show the error text), a failed model load, a slow read, replay hidden without saved data, the Monitoring page without a logs folder, and the real page in live mode without a key.
+
+`python -m dashboard.past_page_test` (25 December 2026) checks the ledger checks and every rejection reason, run grouping, missing hours, the wording (three times, "Retrospective historical forecast reconstruction", 23 of 24 hours), reading with no key, a failure or an empty table, that the page imports no writer, and the real page and the whole app with an invented ledger.
+
+`python -m dashboard.eda_page_test` checks that the 16 figures exist and are listed with captions, the parsing of `docs/eda_summary.md` (4,336 rows, 7 statistics rows, 8 findings), the limitation text, missing files, and the real page per topic.
+
+`python -m dashboard.lime_view_test` checks that the real LIME file is read unchanged, the rule wording and units, the model context, broken files (missing column, mixed hours, missing weight, unknown input, wrong part), that a SHAP file is not read as LIME, and the chart definition.
