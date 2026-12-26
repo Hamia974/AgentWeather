@@ -8,7 +8,7 @@ It was built as a 30-day Data Science Shine Internship project.
 
 > 📄 **Project report:** [docs/report.md](docs/report.md) is the formal project report. It covers the data sources, preprocessing, models and evaluation, agents, drift monitoring, automation, dashboard, testing, issues and fixes, and limitations.
 
-**Live dashboard:** <https://agentweather-yvse6i9hmynqopewomxv6j.streamlit.app/> (Streamlit Community Cloud; access is by the owner's invitation)
+**Live dashboard:** <https://agentweather-yvse6i9hmynqopewomxv6j.streamlit.app/> (Streamlit Community Cloud; publicly accessible, no sign-in needed)
 
 > **Current status (December 2026).** The full system is implemented and tested. Since 13 December 2026, however, **new data can no longer be saved**: an internal error in the Hopsworks platform's Hudi storage layer rejects inserts (see [Known limitations](#known-limitations)). The deployed dashboard therefore shows the last stored observations, from 13 December 2026, and deliberately **hides the forecast**, because forecasting from week-old inputs would be misleading. Automated hourly collection is switched off until Hopsworks resolves the issue. The forecasting code itself works: replay mode and the offline tests produce complete 24-hour forecasts from the registered models.
 
@@ -487,7 +487,7 @@ Step-by-step guide, data availability per mode and troubleshooting: [docs/deploy
 - LIME is one saved explanation for one historical forecast, and SHAP is a saved global summary; neither is computed for the hour on screen.
 - The Past forecasts page depends on a working Hopsworks read. When Hopsworks does not answer, it names the reason and shows no records; there is no offline copy.
 - The live retraining and registration path is implemented and tested offline but has never run against production. It is disabled by design.
-- The hosted app is shared by invitation, and Streamlit Community Cloud apps sleep when unused, so the first visit can be slow.
+- Streamlit Community Cloud apps sleep when unused, so the first visit can be slow.
 
 ---
 
